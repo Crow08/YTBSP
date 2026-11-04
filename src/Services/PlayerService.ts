@@ -6,11 +6,6 @@ const defaultPlay: (() => Promise<void>) = HTMLMediaElement.prototype.play; // S
 let autoPauseThisVideo: boolean;
 let qualityApplied = false;
 
-interface YTHotKeyManager {
-    toggleMiniplayer: () => void;
-    isMiniplayerActive: () => boolean;
-}
-
 interface YTPlayer {
     setPlaybackQualityRange: (min: string, max: string) => void;
     getAvailableQualityLevels: () => string[];
@@ -93,10 +88,7 @@ class PlayerService {
     }
 
     togglePictureInPicturePlayer(on: boolean) {
-        const manager = pageService.getHotkeyManager()[0] as unknown as YTHotKeyManager;
-        if (manager.isMiniplayerActive() !== on) {
-            manager.toggleMiniplayer();
-        }
+        pageService.setMiniplayerActive(on);
     }
 
     private resetAutoplay() {

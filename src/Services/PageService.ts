@@ -315,10 +315,7 @@ class PageService {
         // An active miniplayer competes with the navigation: its deactivation
         // triggers YouTube's own navigation back to the miniplayer video.
         // Close it before navigating to the new video.
-        const hotkeyManager = this.getHotkeyManager()[0] as unknown as YTHotKeyManager;
-        if (hotkeyManager && hotkeyManager.isMiniplayerActive()) {
-            hotkeyManager.toggleMiniplayer();
-        }
+        this.setMiniplayerActive(false);
         const endpointData = {
             "commandMetadata": {
                 "webCommandMetadata": {
@@ -354,6 +351,31 @@ class PageService {
             clearInterval(this.navigateInterval);
         }
         this.navigateInterval = setInterval(tryNavigate, 500);
+    }
+
+    /**
+     * Whether YouTube's miniplayer is active. YouTube's hotkey manager used to
+     * expose isMiniplayerActive(), but newer versions dropped it, so fall back
+     * to the DOM state.
+     */
+    isMiniplayerActive(): boolean {
+        const manager = this.getHotkeyManager()[0] as unknown as Partial<YTHotKeyManager> | undefined;
+        if (manager && typeof manager.isMiniplayerActive === "function") {
+            return manager.isMiniplayerActive();
+        }
+        const miniplayer = document.querySelector("ytd-miniplayer");
+        return miniplayer !== null &&
+            (miniplayer.hasAttribute("active") || miniplayer.hasAttribute("miniplayer-active"));
+    }
+
+    setMiniplayerActive(on: boolean): void {
+        if (this.isMiniplayerActive() === on) {
+            return;
+        }
+        const manager = this.getHotkeyManager()[0] as unknown as Partial<YTHotKeyManager> | undefined;
+        if (manager && typeof manager.toggleMiniplayer === "function") {
+            manager.toggleMiniplayer();
+        }
     }
 
     getHotkeyManager(): JQuery {
