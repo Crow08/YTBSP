@@ -7,10 +7,7 @@ const analyzeBundle = process.env.ANALYZE === 'true';
 
 module.exports = {
     resolve: {
-        extensions: [".ts", ".tsx", ".js", ".jsx"],
-        alias: {
-            "jquery$": "jquery/slim"
-        }
+        extensions: [".ts", ".tsx", ".js", ".jsx"]
     },
     plugins: [
         // Bundle analyzer (enable with ANALYZE=true)

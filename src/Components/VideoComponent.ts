@@ -1,4 +1,3 @@
-import $ from "jquery";
 import Video from "../Model/Video";
 import configService from "../Services/ConfigService";
 import dataService from "../Services/DataService";
@@ -7,6 +6,7 @@ import playerService from "../Services/PlayerService";
 import queueService from "../Services/QueueService";
 import getStoryboard, { Storyboard } from "../ytsb";
 import Component from "./Component";
+import { el } from "./dom";
 import Timeout = NodeJS.Timeout;
 
 // Time between preview frames; the storyboard frames themselves are several
@@ -24,71 +24,71 @@ export default class VideoComponent extends Component {
     videoId: string;
     private channelId: string;
     private video: Video;
-    private thumbItem: JQuery;
-    private closeItem: JQuery;
-    private addToQueueItem: JQuery;
-    private titleItem: JQuery;
-    private clipItem: JQuery;
+    private thumbItem: HTMLImageElement;
+    private closeItem: HTMLDivElement;
+    private addToQueueItem: HTMLSpanElement;
+    private titleItem: HTMLAnchorElement;
+    private clipItem: HTMLAnchorElement;
     private enlargeTimeout: Timeout = null;
     private previewPrefetchTimeout: Timeout = null;
     private previewTimeout: Timeout = null;
     private previewInterval: Timeout = null;
-    private previewItem: JQuery = null;
+    private previewItem: HTMLDivElement = null;
     private previewGeneration = 0;
-    private uploadItem: JQuery;
-    private durationItem: JQuery;
+    private uploadItem: HTMLParagraphElement;
+    private durationItem: HTMLSpanElement;
     private thumbLoaded = false;
 
     constructor(video: Video, channelId: string, eagerThumb = false) {
-        super($("<li/>", {"class": "ytbsp-video-item"}));
-        this.videoId = video.id;
-        this.channelId = channelId;
-        this.video = video;
-        this.clipItem = $("<a/>", {"href": `/watch?v=${video.id}`, "class": "ytbsp-clip"});
-        this.closeItem = $("<div/>", {"class": "ytbsp-x", "html": "X"});
-        this.thumbItem = $("<img/>", {
+        const closeItem = el("div", {"class": "ytbsp-x"}, "X");
+        const thumbItem = el("img", {
             "class": "ytbsp-thumb",
-            "alt": ""
-        }).attr({
+            "alt": "",
             "width": "160",
             "height": "90",
             "decoding": "async"
         });
-        this.durationItem = $("<span/>", {"class": "ytbsp-duration", "html": video.duration ? video.duration : ""});
-        this.titleItem = $("<a/>", {
+        const durationItem = el("span", {"class": "ytbsp-duration"}, video.duration ? video.duration : "");
+        const clipItem = el("a", {"href": `/watch?v=${video.id}`, "class": "ytbsp-clip"},
+            closeItem,
+            thumbItem,
+            durationItem
+        );
+        const titleItem = el("a", {
             "href": `/watch?v=${video.id}`,
             "class": "ytbsp-title",
-            "title": video.title,
-            "html": video.title
-        });
-        const dateHtml = video.premiere ? `Premieres ${this.humanReadableDate(video.premiere)}` : `Uploaded ${video.uploaded} ago`;
-        this.uploadItem = $("<p/>", {"class": "ytbsp-uploaded", "html": dateHtml});
-        this.addToQueueItem = $("<span/>", {
-            "class": "ytbsp-seenMarker",
-            "html": "add to queue"
-        });
+            "title": video.title
+        }, video.title);
+        const dateText = video.premiere ? `Premieres ${VideoComponent.humanReadableDate(video.premiere)}` : `Uploaded ${video.uploaded} ago`;
+        const uploadItem = el("p", {"class": "ytbsp-uploaded"}, dateText);
+        const addToQueueItem = el("span", {"class": "ytbsp-seenMarker"}, "add to queue");
 
-        this.component.append(this.clipItem
-            .append(this.closeItem)
-            .append(this.thumbItem)
-            .append(this.durationItem));
-        this.component.append(this.titleItem);
-        this.component.append(this.uploadItem);
-        this.component.append(this.addToQueueItem);
-        if (video.premiere) {
-            this.component.addClass("ytbsp-premiere");
-        }
+        const root = el("li", {"class": video.premiere ? "ytbsp-video-item ytbsp-premiere" : "ytbsp-video-item"},
+            clipItem,
+            titleItem,
+            uploadItem,
+            addToQueueItem
+        );
+        super(root);
 
-        const rootEl = this.component.get(0);
-        if (rootEl) {
-            videoComponentByElement.set(rootEl, this);
-            if (eagerThumb && video.thumb) {
-                this.thumbItem.attr("fetchpriority", "high");
-                this.thumbItem.attr("src", video.thumb);
-                this.thumbLoaded = true;
-            } else {
-                pageService.observeInView(rootEl, () => this.loadThumbnail());
-            }
+        this.videoId = video.id;
+        this.channelId = channelId;
+        this.video = video;
+        this.closeItem = closeItem;
+        this.thumbItem = thumbItem;
+        this.durationItem = durationItem;
+        this.clipItem = clipItem;
+        this.titleItem = titleItem;
+        this.uploadItem = uploadItem;
+        this.addToQueueItem = addToQueueItem;
+
+        videoComponentByElement.set(root, this);
+        if (eagerThumb && video.thumb) {
+            this.thumbItem.setAttribute("fetchpriority", "high");
+            this.thumbItem.src = video.thumb;
+            this.thumbLoaded = true;
+        } else {
+            pageService.observeInView(root, () => this.loadThumbnail());
         }
     }
 
@@ -96,11 +96,8 @@ export default class VideoComponent extends Component {
     dispose(): void {
         this.stopPreview();
         this.resetThumbnail();
-        const rootEl = this.component.get(0);
-        if (rootEl) {
-            pageService.unobserveInView(rootEl);
-            videoComponentByElement.delete(rootEl);
-        }
+        pageService.unobserveInView(this.component);
+        videoComponentByElement.delete(this.component);
     }
 
     onClipEnter(): void {
@@ -132,8 +129,8 @@ export default class VideoComponent extends Component {
     onAddToQueueClick(): void {
         pageService.addToQueue(this.videoId);
         queueService.setStartVideoId(this.videoId);
-        this.addToQueueItem.css("color", "green");
-        this.addToQueueItem.html("ADDED &#10003;");
+        this.addToQueueItem.style.color = "green";
+        this.addToQueueItem.textContent = "ADDED \u2713";
     }
 
     onOpenVideoClick(event: Event): void {
@@ -154,7 +151,6 @@ export default class VideoComponent extends Component {
                 removeOnYTAction();
                 window.scrollTo(0, 0);
             }
-
         }
 
         // The listener is only needed while the navigation to the video is in progress
@@ -177,11 +173,11 @@ export default class VideoComponent extends Component {
 
     private loadThumbnail(): void {
         if (!this.thumbLoaded && this.video.thumb) {
-            this.thumbItem.attr("src", this.video.thumb);
+            this.thumbItem.src = this.video.thumb;
             this.thumbLoaded = true;
         }
         // The thumbnail stays loaded, no need to keep observing.
-        pageService.unobserveInView(this.component.get(0));
+        pageService.unobserveInView(this.component);
     }
 
     update(video?: Video): void {
@@ -189,9 +185,8 @@ export default class VideoComponent extends Component {
             this.video = video;
         }
         const duration = this.video.duration ? this.video.duration : "";
-        const durationEl = this.durationItem.get(0);
-        if (durationEl && durationEl.textContent !== duration) {
-            durationEl.textContent = duration;
+        if (this.durationItem.textContent !== duration) {
+            this.durationItem.textContent = duration;
         }
     }
 
@@ -201,7 +196,7 @@ export default class VideoComponent extends Component {
         if (1 >= config.enlargeFactor) {
             return;
         }
-        if (this.closeItem.is(":hover")) {
+        if (this.closeItem.matches(":hover")) {
             return;
         }
 
@@ -212,16 +207,16 @@ export default class VideoComponent extends Component {
 
     private enlargeThumbnail() {
         if (this.video.thumbLarge) {
-            this.thumbItem.attr("src", this.video.thumbLarge);
+            this.thumbItem.src = this.video.thumbLarge;
             this.thumbLoaded = true;
         }
-        this.component.get(0)?.classList.add("ytbsp-enlarged");
+        this.component.classList.add("ytbsp-enlarged");
     }
 
     // Reset thumbnail to original size.
     private resetThumbnail(): void {
         this.abortEnlargeTimeout();
-        this.component.get(0)?.classList.remove("ytbsp-enlarged");
+        this.component.classList.remove("ytbsp-enlarged");
     }
 
     // Abort enlargement process if not already open.
@@ -269,7 +264,7 @@ export default class VideoComponent extends Component {
         if (null === storyboard || generation !== this.previewGeneration || null !== this.previewItem) {
             return;
         }
-        this.previewItem = $("<div/>", {"class": "ytbsp-preview"});
+        this.previewItem = el("div", {"class": "ytbsp-preview"});
         this.clipItem.append(this.previewItem);
         let frame = 0;
         this.renderPreviewFrame(storyboard, frame);
@@ -285,12 +280,11 @@ export default class VideoComponent extends Component {
         const index = frame % framesPerPage;
         const col = index % storyboard.cols;
         const row = Math.floor(index / storyboard.cols);
-        this.previewItem.css({
-            "background-image": `url("${storyboard.urlTemplate.replace("$M", String(page))}")`,
-            "background-size": `${storyboard.cols * 100}% ${storyboard.rows * 100}%`,
-            // With a sprite sheet of n tiles per axis, tile i sits at i/(n-1) in percent coordinates.
-            "background-position": `${1 < storyboard.cols ? (col / (storyboard.cols - 1)) * 100 : 0}% ${1 < storyboard.rows ? (row / (storyboard.rows - 1)) * 100 : 0}%`
-        });
+        const style = this.previewItem.style;
+        style.backgroundImage = `url("${storyboard.urlTemplate.replace("$M", String(page))}")`;
+        style.backgroundSize = `${storyboard.cols * 100}% ${storyboard.rows * 100}%`;
+        // With a sprite sheet of n tiles per axis, tile i sits at i/(n-1) in percent coordinates.
+        style.backgroundPosition = `${1 < storyboard.cols ? (col / (storyboard.cols - 1)) * 100 : 0}% ${1 < storyboard.rows ? (row / (storyboard.rows - 1)) * 100 : 0}%`;
         // Preload the next page so the page transition doesn't stall.
         if (index === framesPerPage - 1 && frame + 1 < storyboard.frameCount) {
             new Image().src = storyboard.urlTemplate.replace("$M", String(page + 1));
@@ -317,7 +311,7 @@ export default class VideoComponent extends Component {
         this.previewTimeout = null;
     }
 
-    private humanReadableDate(date: Date): string {
+    private static humanReadableDate(date: Date): string {
         const now = new Date();
 
         const startOfDay = (dt: Date) => new Date(dt.getFullYear(), dt.getMonth(), dt.getDate());

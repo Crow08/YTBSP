@@ -13,24 +13,27 @@ console.log("concat templates and build file ...");
 var packageFile = fs.readFileSync("./package.json", "utf8");
 var headerFile = fs.readFileSync("./user-script-header.js", "utf8");
 var licenseFile = fs.readFileSync("./LICENSE", "utf8");
-var licenseVendorFile = fs.readFileSync("./dist/main.js.LICENSE.txt", "utf8");
+var hasVendorLicense = fs.existsSync("./dist/main.js.LICENSE.txt");
+var licenseVendorFile = hasVendorLicense ? fs.readFileSync("./dist/main.js.LICENSE.txt", "utf8") : "";
 var mainFile = fs.readFileSync("./dist/main.js", "utf8");
 
 var version = JSON.parse(packageFile)["version"];
 headerFile = headerFile.replace("{VERSION}", version);
 licenseFile = "/*\n" + licenseFile + "*/\n";
 
-// Workaround for TrustedTypes:
-// replace htmlPrefilter of JQuery
-mainFile = mainFile.replace("htmlPrefilter:function(e){return e}",
-    "htmlPrefilter:function(e){if(typeof trustedTypes === 'undefined' || trustedTypes === null){return e;}var p=trustedTypes.createPolicy('foo',{createHTML:(input)=>input});return p.createHTML(e);}");
+var parts = [headerFile, licenseFile];
+if (licenseVendorFile) {
+    parts.push(licenseVendorFile);
+}
+parts.push(mainFile);
 
 fs.writeFileSync("./dist/ytbsp.meta.js", headerFile, console.error);
-fs.writeFileSync("./dist/ytbsp.user.js", [headerFile, licenseFile, licenseVendorFile, mainFile].join("\n"), console.error);
+fs.writeFileSync("./dist/ytbsp.user.js", parts.join("\n"), console.error);
 
 console.log("cleanup build file ...");
 fs.unlinkSync("./dist/main.js");
-fs.unlinkSync("./dist/main.js.LICENSE.txt");
-
+if (hasVendorLicense) {
+    fs.unlinkSync("./dist/main.js.LICENSE.txt");
+}
 
 console.log("Successfully build YTBSP script!");

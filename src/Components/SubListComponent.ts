@@ -1,4 +1,3 @@
-import $ from "jquery";
 import Subscription from "../Model/Subscription";
 import Video from "../Model/Video";
 import configService from "../Services/ConfigService";
@@ -8,6 +7,7 @@ import queueService from "../Services/QueueService";
 import ytpl, { getClientVersion } from "../ytpl";
 import ytsub from "../ytsub";
 import Component from "./Component";
+import { el } from "./dom";
 import SubComponent, { subComponentByElement } from "./SubComponent";
 import { videoComponentByElement } from "./VideoComponent";
 
@@ -30,49 +30,46 @@ export default class SubListComponent extends Component {
     videoLoadingExecutions = 0;
     videoLoadingQueue: VideoLoadingJob[] = [];
     initializedSubscriptions = 0;
-    private subList: JQuery;
-    private toggleSortBtn: JQuery;
+    private subList: HTMLUListElement;
+    private toggleSortChip: HTMLDivElement;
     private subComponents: SubComponent[] = [];
     private sortMode = false;
-    private loadingProgress: JQuery<HTMLElement>;
+    private loadingProgress: HTMLDivElement;
     private prefetchedPlaylists = new Map<string, Promise<Video[]>>();
 
     constructor() {
-        super($("<div/>", {"id": "ytbsp-subsWrapper"}));
-        const strip = $("<div/>", {"id": "ytbsp-subsMenuStrip"});
-        strip.append($("<button/>", {
-            "id": "ytbsp-startQueue",
-            "class": "ytbsp-func",
-            "html": this.createChip("Start watching")
-        }).click(() => this.startQueue()));
-        strip.append($("<button/>", {
-            "id": "ytbsp-removeAllVideos",
-            "class": "ytbsp-func",
-            "html": this.createChip("Remove all videos")
-        }).click(() => this.removeAllVideos()));
-        strip.append($("<button/>", {
-            "id": "ytbsp-resetAllVideos",
-            "class": "ytbsp-func",
-            "html": this.createChip("Reset all videos")
-        }).click(() => this.resetAllVideos()));
-        this.toggleSortBtn = $("<button/>", {
-            "id": "ytbsp-toggleSortMode",
-            "class": "ytbsp-func",
-            "html": this.createChip("Sort subscriptions")
-        }).click(() => {
-            this.toggleSortMode();
-        });
-        strip.append(this.toggleSortBtn);
+        const startQueueBtn = el("button", {"id": "ytbsp-startQueue", "class": "ytbsp-func"},
+            el("div", {"class": "ytbsp-chip-btn"}, "Start watching")
+        );
+        const removeAllBtn = el("button", {"id": "ytbsp-removeAllVideos", "class": "ytbsp-func"},
+            el("div", {"class": "ytbsp-chip-btn"}, "Remove all videos")
+        );
+        const resetAllBtn = el("button", {"id": "ytbsp-resetAllVideos", "class": "ytbsp-func"},
+            el("div", {"class": "ytbsp-chip-btn"}, "Reset all videos")
+        );
+        const toggleSortChip = el("div", {"class": "ytbsp-chip-btn"}, "Sort subscriptions");
+        const toggleSortBtn = el("button", {"id": "ytbsp-toggleSortMode", "class": "ytbsp-func"}, toggleSortChip);
         // Place loading counter at the right end so width changes and hiding never shift the buttons.
-        this.loadingProgress = $("<div/>", {
-            "id": "ytbsp-loadingProgress",
-            "class": "ytbsp-func",
-            "html": "(0/0)"
-        });
-        strip.append(this.loadingProgress);
-        this.component.append(strip);
-        this.subList = $("<ul/>", {"id": "ytbsp-subsList"});
-        this.component.append(this.subList);
+        const loadingProgress = el("div", {"id": "ytbsp-loadingProgress", "class": "ytbsp-func"}, "(0/0)");
+
+        const strip = el("div", {"id": "ytbsp-subsMenuStrip"},
+            startQueueBtn,
+            removeAllBtn,
+            resetAllBtn,
+            toggleSortBtn,
+            loadingProgress
+        );
+        const subList = el("ul", {"id": "ytbsp-subsList"});
+        super(el("div", {"id": "ytbsp-subsWrapper"}, strip, subList));
+
+        this.loadingProgress = loadingProgress;
+        this.toggleSortChip = toggleSortChip;
+        this.subList = subList;
+
+        startQueueBtn.addEventListener("click", () => this.startQueue());
+        removeAllBtn.addEventListener("click", () => this.removeAllVideos());
+        resetAllBtn.addEventListener("click", () => this.resetAllVideos());
+        toggleSortBtn.addEventListener("click", () => this.toggleSortMode());
         this.installDelegatedListeners();
 
         this.prefetchTopCachedPlaylists();
@@ -116,9 +113,9 @@ export default class SubListComponent extends Component {
 
     updateLoadingProgress() {
         ++this.initializedSubscriptions;
-        this.loadingProgress.html(`(${this.initializedSubscriptions}/${this.subComponents.length})`);
+        this.loadingProgress.textContent = `(${this.initializedSubscriptions}/${this.subComponents.length})`;
         if (this.initializedSubscriptions == this.subComponents.length) {
-            this.loadingProgress.hide();
+            this.loadingProgress.style.display = "none";
         }
     }
 
@@ -180,12 +177,9 @@ export default class SubListComponent extends Component {
             const subComp = new SubComponent(sub, i < PREFETCH_TOP_COUNT);
             this.subComponents.push(subComp);
             createdComponents.push(subComp);
-            const el = subComp.component.get(0);
-            if (el) {
-                fragment.appendChild(el);
-            }
+            fragment.appendChild(subComp.component);
         }
-        this.subList.get(0)?.appendChild(fragment);
+        this.subList.appendChild(fragment);
 
         // Create top-to-bottom render barriers for the first few rows so above-the-fold
         // rows never jump downward when an earlier row finishes after a later one.
@@ -240,18 +234,17 @@ export default class SubListComponent extends Component {
         const fragment = document.createDocumentFragment();
         for (const sub of subs) {
             const subComponent = byChannelId.get(sub.channelId);
-            const el = subComponent?.component.get(0);
-            if (el) {
-                fragment.appendChild(el);
+            if (subComponent) {
+                fragment.appendChild(subComponent.component);
             }
         }
-        this.subList.get(0)?.appendChild(fragment);
+        this.subList.appendChild(fragment);
     }
 
     private toggleSortMode() {
         this.sortMode = !this.sortMode;
-        this.subList.get(0)?.classList.toggle("ytbsp-sortMode", this.sortMode);
-        this.toggleSortBtn.html(this.createChip(this.sortMode ? "Finish sorting subscriptions" : "Sort subscriptions"));
+        this.subList.classList.toggle("ytbsp-sortMode", this.sortMode);
+        this.toggleSortChip.textContent = this.sortMode ? "Finish sorting subscriptions" : "Sort subscriptions";
     }
 
     /**
@@ -288,10 +281,7 @@ export default class SubListComponent extends Component {
     }
 
     private installDelegatedListeners(): void {
-        const listEl = this.subList.get(0);
-        if (!listEl) {
-            return;
-        }
+        const listEl = this.subList;
         const sortMap: Record<string, SortPosition> = {
             top: SortPosition.TOP,
             up: SortPosition.UP,
@@ -387,11 +377,5 @@ export default class SubListComponent extends Component {
                 videoComp.onItemLeave();
             }
         });
-    }
-
-    private createChip(text: string) {
-        return `<div class="ytbsp-chip-btn">
-            ${text}
-            </div>`;
     }
 }

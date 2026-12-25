@@ -1,4 +1,3 @@
-import $ from "jquery";
 import YTBSPComponent from "../Components/YTBSPComponent";
 import "../Less/ytbsp-stylesheet.less";
 import configService from "./ConfigService";
@@ -8,10 +7,8 @@ import Timeout = NodeJS.Timeout;
 const YT_APP = "ytd-app";
 const YT_HOTKEY_MANAGER = "ytd-app > yt-hotkey-manager";
 const YT_HOMEPAGE_SKELETON = "#home-page-skeleton";
-//const YT_NAVIGATION_MANAGER = "ytd-app > ytd-navigation-manager";
 const YT_START_PAGE_BODY = "#page-manager.ytd-app, #page-manager.ytd-app.style-scope";
 const YT_PLAYLIST_SIDEBAR = "ytd-playlist-sidebar-renderer";
-//const YT_VIDEO_TITLE = "#info-contents > ytd-video-primary-info-renderer > div:last-child";
 const YT_CHANNEL_LINK = "#top-row > ytd-video-owner-renderer > #upload-info > #channel-name > #container > #text-container > #text > a";
 const YT_CHANNEL_LINK_ALT = "#movie_player > div.ytp-ce-element.ytp-ce-channel.ytp-ce-channel-this.ytp-ce-bottom-right-quad.ytp-ce-size-640 > div.ytp-ce-expanding-overlay > div.ytp-ce-expanding-overlay-content > div > div > a";
 const YT_HEADER_TRANSPARENCY = "#frosted-glass.with-chipbar.ytd-app.style-scope";
@@ -19,8 +16,6 @@ const YT_SIDEBAR_COLLAPSED = "ytd-mini-guide-renderer.ytd-app";
 const YT_SIDEBAR = "ytd-app[frosted-glass-exp] tp-yt-app-drawer.ytd-app[persistent]";
 const YT_CONTENT = "#content";
 const YT_GUIDE = "#guide";
-//const YT_PLAYER = "#movie_player > div.html5-video-container > video";
-//const YT_VIDEO_STREAM = ".video-stream";
 
 // Style rules depending on the loaded native page.
 const bodyStyleLoading = `${YT_START_PAGE_BODY} { background: transparent; display:none; }`;
@@ -72,12 +67,14 @@ export const getPageState = (): PageState => {
         return PageState.DEFAULT;
     }
 };
+
 interface YTHotKeyManager {
     toggleMiniplayer: () => void;
     isMiniplayerActive: () => boolean;
 }
 
 interface YTApp {
+    handleNavigate: (data: unknown) => void;
     fire: (key: string, data: {
         endpoint?: {
             "commandMetadata": {
@@ -143,14 +140,23 @@ class PageService {
     constructor() {
         this.oldHref = document.location.href;
 
-        $(document).ready(() => {
+        const onReady = () => {
+            if (this.isDocumentReady) {
+                return;
+            }
             this.isDocumentReady = true;
             this.onDocumentReadyCallbackList.forEach(callback => {
                 callback();
             });
             this.onDocumentReadyCallbackList = [];
             this.installDummyPopup();
-        });
+        };
+
+        if (document.readyState !== "loading") {
+            onReady();
+        } else {
+            document.addEventListener("DOMContentLoaded", onReady, { once: true });
+        }
     }
 
     startPageObserver() {
@@ -171,7 +177,7 @@ class PageService {
                 return false;
             }
             this.injected = true;
-            content.prepend(ytbsp.component.get(0));
+            content.prepend(ytbsp.component);
             this.observeSidebarMargin();
             return true;
         };
@@ -337,7 +343,7 @@ class PageService {
         ytdApp["fire"]("yt-guide-toggle", {});
         // Workaround: After opening guide sidebar scroll information gets lost.
         setTimeout(() => {
-            $("body").attr("style", "overflow: auto");
+            document.body.style.overflow = "auto";
         }, 200);
     }
 
@@ -407,7 +413,8 @@ class PageService {
             const videoIdRegex = /v=([^&]{11})/u.exec(location.href);
             const videoId = videoIdRegex ? videoIdRegex[1] : null;
             if (videoId != id) {
-                $(YT_APP)[0]["handleNavigate"]({
+                const ytdApp = document.querySelector(YT_APP) as unknown as YTApp | null;
+                ytdApp?.handleNavigate({
                     "command": endpointData,
                     "type": 0
                 });
@@ -430,7 +437,7 @@ class PageService {
      * to the DOM state.
      */
     isMiniplayerActive(): boolean {
-        const manager = this.getHotkeyManager()[0] as unknown as Partial<YTHotKeyManager> | undefined;
+        const manager = this.getHotkeyManager() as unknown as Partial<YTHotKeyManager> | null;
         if (manager && typeof manager.isMiniplayerActive === "function") {
             return manager.isMiniplayerActive();
         }
@@ -443,14 +450,14 @@ class PageService {
         if (this.isMiniplayerActive() === on) {
             return;
         }
-        const manager = this.getHotkeyManager()[0] as unknown as Partial<YTHotKeyManager> | undefined;
+        const manager = this.getHotkeyManager() as unknown as Partial<YTHotKeyManager> | null;
         if (manager && typeof manager.toggleMiniplayer === "function") {
             manager.toggleMiniplayer();
         }
     }
 
-    getHotkeyManager(): JQuery {
-        return $(YT_HOTKEY_MANAGER);
+    getHotkeyManager(): Element | null {
+        return document.querySelector(YT_HOTKEY_MANAGER);
     }
 
     getChannelId(): string | undefined {
@@ -462,22 +469,34 @@ class PageService {
     }
 
     /**
-     * Installs a YouTube class popup HML element to use as a dummy reference when
-     * executing events on the YouTube App class (#YT_APP)
+     * Installs a YouTube class popup element to use as a dummy reference when
+     * executing events on the YouTube App class (#YT_APP).
      */
     private installDummyPopup() {
         const dummyContainer = document.createElement("div");
         dummyContainer.style.display = "none";
         dummyContainer.id = "ytbsp-popup-menu-dummy";
+        const menuItem = document.createElement("ytd-menu-service-item-renderer");
+        menuItem.className = "style-scope ytd-menu-popup-renderer";
+        menuItem.setAttribute("role", "menuitem");
+        menuItem.setAttribute("use-icons", "");
+        menuItem.setAttribute("tabindex", "-1");
+        menuItem.setAttribute("aria-selected", "false");
+        const paperItem = document.createElement("paper-item");
+        paperItem.className = "style-scope ytd-menu-service-item-renderer";
+        paperItem.setAttribute("role", "option");
+        paperItem.setAttribute("tabindex", "0");
+        paperItem.setAttribute("aria-disabled", "false");
+        menuItem.appendChild(paperItem);
+        dummyContainer.appendChild(menuItem);
         document.body.appendChild(dummyContainer);
-        $("#ytbsp-popup-menu-dummy").html(`<ytd-menu-service-item-renderer class="style-scope ytd-menu-popup-renderer" role="menuitem" use-icons="" tabindex="-1" aria-selected="false">
-            <paper-item class="style-scope ytd-menu-service-item-renderer" role="option" tabindex="0" aria-disabled="false">
-            </ytd-menu-service-item-renderer>`);
     }
 
-    private getChannelIdFromLink(elementSelector): string | undefined {
-        if (0 !== $(elementSelector).length) {
-            const result = /\/channel\/([^&]*)/u.exec($(elementSelector).attr("href"));
+    private getChannelIdFromLink(elementSelector: string): string | undefined {
+        const link = document.querySelector(elementSelector);
+        const href = link?.getAttribute("href");
+        if (href) {
+            const result = /\/channel\/([^&]*)/u.exec(href);
             return result != null ? result[1] : undefined;
         }
         return undefined;

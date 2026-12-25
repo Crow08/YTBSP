@@ -1,7 +1,7 @@
 export default class Component {
-    component: JQuery;
+    component: HTMLElement;
 
-    constructor(component: JQuery) {
+    constructor(component: HTMLElement) {
         this.component = component;
     }
 }

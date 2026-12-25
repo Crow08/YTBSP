@@ -38,7 +38,7 @@ const applyPreferredQuality = function(target: Element): void {
 };
 
 const modifiedPlay = function(target: Element): Promise<void> {
-    // Need JQuery to be loaded.
+    // Wait until document is ready before applying quality/autopause.
     if (!pageService.isDocumentReady) {
         return;
     }

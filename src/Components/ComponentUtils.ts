@@ -1,48 +1,53 @@
-import $ from "jquery";
 import Component from "./Component";
+import { el } from "./dom";
 
 export class Slider extends Component {
-    private readonly input: JQuery;
+    private readonly input: HTMLInputElement;
 
-    constructor(id: string, checked: boolean, onChange: (event: Event) => void) {
-        super($("<label/>", {"class": "ytbsp-slider", "id": id}));
-        this.input = $("<input/>", {
+    constructor(id: string, checked: boolean, onChange?: (event: Event) => void) {
+        const input = el("input", {
             "class": "ytbsp-slider-cb",
             "type": "checkbox",
-            "checked": checked,
-            "on": {"change": onChange}
+            "checked": checked
         });
-        this.component.append(this.input);
-        this.component.append($("<div/>", {"class": "ytbsp-slider-rail"}));
-        this.component.append($("<div/>", {"class": "ytbsp-slider-knob"}));
+        if (onChange) {
+            input.addEventListener("change", onChange);
+        }
+        const root = el("label", {"class": "ytbsp-slider", "id": id},
+            input,
+            el("div", {"class": "ytbsp-slider-rail"}),
+            el("div", {"class": "ytbsp-slider-knob"})
+        );
+        super(root);
+        this.input = input;
     }
 
     getValue(): boolean {
-        return this.input.prop("checked") as boolean;
+        return this.input.checked;
     }
 
     setValue(newValue: boolean): void {
-        this.input.prop("checked", newValue);
+        this.input.checked = newValue;
     }
 }
 
 export class Loader extends Component {
-    loader: JQuery;
+    loader: HTMLDivElement;
 
     constructor(id: string) {
-        super($("<div/>", {"class": "ytbsp-loaderDiv"}));
-        this.loader = $("<div/>", {"class": "ytbsp-loader", "id": id});
-        this.component.append(this.loader);
+        const loader = el("div", {"class": "ytbsp-loader", "id": id});
+        super(el("div", {"class": "ytbsp-loaderDiv"}, loader));
+        this.loader = loader;
     }
 
     // Displays the Loader and starts its spin animation.
     showLoader(): void {
-        this.component[0]?.classList.add("ytbsp-loader-active");
+        this.component.classList.add("ytbsp-loader-active");
     }
 
     // Hides the Loader (display: none) so no compositor animations run while idle.
     hideLoader(): void {
-        this.component[0]?.classList.remove("ytbsp-loader-active");
+        this.component.classList.remove("ytbsp-loader-active");
     }
 }
 

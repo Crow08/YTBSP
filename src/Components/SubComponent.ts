@@ -1,4 +1,3 @@
-import $ from "jquery";
 import Subscription from "../Model/Subscription";
 import Video from "../Model/Video";
 import configService from "../Services/ConfigService";
@@ -7,6 +6,7 @@ import ytpl from "../ytpl";
 import Component from "./Component";
 import * as ComponentUtils from "./ComponentUtils";
 import { Loader } from "./ComponentUtils";
+import { el } from "./dom";
 import VideoComponent from "./VideoComponent";
 
 const VIDEO_LIST_CONFIG_KEYS = ["maxVideosPerRow", "maxVideosPerSub", "hideOlderVideos", "videoDecomposeTime"];
@@ -17,67 +17,59 @@ export const subComponentByElement = new WeakMap<Element, SubComponent>();
 export default class SubComponent extends Component {
     channelId: string;
     private eagerThumbs: boolean;
-    private videoList: JQuery;
+    private videoList: HTMLUListElement;
     private videoComponents: VideoComponent[] = [];
     private videoComponentMap: Map<string, VideoComponent> = new Map();
     private lastRenderedMaxPerRow = -1;
     private loader: Loader;
 
     private isExpanded: boolean;
-    private expandButton: JQuery;
+    private expandButton: HTMLButtonElement;
     private videosInitialized: boolean = false;
 
     private removeShorts: boolean = false;
 
     constructor(sub: Subscription, eagerThumbs = false) {
-        super($("<li/>", {"class": "ytbsp-subscription"}));
-        this.channelId = sub.channelId;
-        this.eagerThumbs = eagerThumbs;
-        const menuStrip = $("<div/>", {"class": "ytbsp-subMenuStrip"});
-        this.expandButton = $("<button/>", {"class": "ytbsp-func ytbsp-subShowMore", "html": "Show more"});
-        menuStrip.append($("<div/>", {"css": {"float": "right"}})
-            .append($("<button/>", {"class": "ytbsp-func ytbsp-sortBtn ytbsp-suborderTop", "data-sort": "top", "html": "⭱"}))
-            .append($("<button/>", {"class": "ytbsp-func ytbsp-sortBtn ytbsp-suborderTop", "data-sort": "up", "html": "⭡"}))
-            .append($("<button/>", {"class": "ytbsp-func ytbsp-sortBtn ytbsp-suborderBottom", "data-sort": "down", "html": "⭣"}))
-            .append($("<button/>", {"class": "ytbsp-func ytbsp-sortBtn ytbsp-suborderBottom", "data-sort": "bottom", "html": "⭳"}))
-            .append($("<label/>", {
-                "for": "ytbsp_shoShorts_" + this.channelId,
-                "class": "ytbsp-func ytbsp-showShorts",
-                "html": "Hide Shorts:"
-            }))
-            .append($("<input/>", {
-                "id": "ytbsp_shoShorts_" + this.channelId,
+        const expandButton = el("button", {"class": "ytbsp-func ytbsp-subShowMore"}, "Show more");
+        const controls = el("div", {"style": "float: right"},
+            el("button", {"class": "ytbsp-func ytbsp-sortBtn ytbsp-suborderTop", "data-sort": "top"}, "⭱"),
+            el("button", {"class": "ytbsp-func ytbsp-sortBtn ytbsp-suborderTop", "data-sort": "up"}, "⭡"),
+            el("button", {"class": "ytbsp-func ytbsp-sortBtn ytbsp-suborderBottom", "data-sort": "down"}, "⭣"),
+            el("button", {"class": "ytbsp-func ytbsp-sortBtn ytbsp-suborderBottom", "data-sort": "bottom"}, "⭳"),
+            el("label", {
+                "for": "ytbsp_shoShorts_" + sub.channelId,
+                "class": "ytbsp-func ytbsp-showShorts"
+            }, "Hide Shorts:"),
+            el("input", {
+                "id": "ytbsp_shoShorts_" + sub.channelId,
                 "class": "ytbsp-func ytbsp-showShorts",
                 "type": "checkbox",
-                "checked": configService.getConfig().hideShorts[this.channelId]
-            }))
-            .append($("<button/>", {"class": "ytbsp-func ytbsp-subRemoveAllVideos", "html": "Remove all"}))
-            .append($("<button/>", {"class": "ytbsp-func ytbsp-subResetAllVideos", "html": "Reset all"}))
-            .append(this.expandButton));
-        this.loader = ComponentUtils.getLoader(`loader_${sub.channelId}`);
-        menuStrip.append(this.loader.component);
-        menuStrip.append($("<h3/>", {"class": "ytbsp-subTitle"}).append($("<a/>", {"href": sub.channelUrl}).append(sub.channelName)));
-        this.component.append(menuStrip);
-        this.videoList = $("<ul/>", {"class": "ytbsp-subVideos"});
-        this.component.append(this.videoList);
+                "checked": Boolean(configService.getConfig().hideShorts[sub.channelId])
+            }),
+            el("button", {"class": "ytbsp-func ytbsp-subRemoveAllVideos"}, "Remove all"),
+            el("button", {"class": "ytbsp-func ytbsp-subResetAllVideos"}, "Reset all"),
+            expandButton
+        );
+        const loader = ComponentUtils.getLoader(`loader_${sub.channelId}`);
+        const menuStrip = el("div", {"class": "ytbsp-subMenuStrip"},
+            controls,
+            loader.component,
+            el("h3", {"class": "ytbsp-subTitle"},
+                el("a", {"href": sub.channelUrl ? String(sub.channelUrl) : ""}, sub.channelName ?? "")
+            )
+        );
+        const videoList = el("ul", {"class": "ytbsp-subVideos"});
+        const root = el("li", {"class": "ytbsp-subscription"}, menuStrip, videoList);
 
-        const rootEl = this.component.get(0);
-        if (rootEl) {
-            subComponentByElement.set(rootEl, this);
-        }
+        super(root);
+        this.channelId = sub.channelId;
+        this.eagerThumbs = eagerThumbs;
+        this.expandButton = expandButton;
+        this.loader = loader;
+        this.videoList = videoList;
 
+        subComponentByElement.set(root, this);
         this.updateHiddenState();
-    }
-
-    private static moveVideoComponent(arr: VideoComponent[], oldIndex: number, newIndex: number): VideoComponent[] {
-        if (newIndex >= arr.length) {
-            let k = newIndex - arr.length + 1;
-            while (k--) {
-                arr.push(undefined);
-            }
-        }
-        arr.splice(newIndex, 0, arr.splice(oldIndex, 1)[0]);
-        return arr;
     }
 
     // Function to remove all videos.
@@ -93,11 +85,7 @@ export default class SubComponent extends Component {
     // Function to show more.
     subShowMore(): void {
         this.isExpanded = !this.isExpanded;
-        if (this.isExpanded) {
-            this.expandButton.text("Show less");
-        } else {
-            this.expandButton.text("Show more");
-        }
+        this.expandButton.textContent = this.isExpanded ? "Show less" : "Show more";
         this.updateVideoList();
     }
 
@@ -146,10 +134,6 @@ export default class SubComponent extends Component {
         const config = configService.getConfig();
         const limit = this.isExpanded ? config.maxVideosPerSub : config.maxVideosPerRow;
         const maxPerRow = config.maxVideosPerRow;
-        const videoListElement = this.videoList.get(0);
-        if (!videoListElement) {
-            return;
-        }
 
         const now = Date.now();
         const newVideoComponents: VideoComponent[] = [];
@@ -177,11 +161,7 @@ export default class SubComponent extends Component {
         if (!sameLayout) {
             const fragment = document.createDocumentFragment();
             for (let i = 0; i < newVideoComponents.length; i++) {
-                const element = newVideoComponents[i].component.get(0);
-                if (!element) {
-                    continue;
-                }
-                fragment.appendChild(element);
+                fragment.appendChild(newVideoComponents[i].component);
                 if ((i + 1) % maxPerRow === 0) {
                     const br = document.createElement("br");
                     br.className = "ytbsp-row-break";
@@ -189,7 +169,7 @@ export default class SubComponent extends Component {
                 }
             }
 
-            videoListElement.replaceChildren(fragment);
+            this.videoList.replaceChildren(fragment);
 
             // Remove any unused components from the map.
             const newVideoComponentMap = new Map(newVideoComponents.map(component => [component.videoId, component]));
@@ -221,7 +201,7 @@ export default class SubComponent extends Component {
     // Hides subscription if needed via CSS class to avoid getComputedStyle forced reflows.
     private updateHiddenState(): void {
         const shouldHide = this.videoComponents.length === 0 && configService.getConfig().hideEmptySubs;
-        this.component[0]?.classList.toggle("ytbsp-hidden", shouldHide);
+        this.component.classList.toggle("ytbsp-hidden", shouldHide);
     }
 
     private processRequestVideos(response: Video[]): void {
