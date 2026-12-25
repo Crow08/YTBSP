@@ -121,7 +121,21 @@ export default class Configuration {
             this.hideOlderVideos === config.hideOlderVideos &&
             this.videoDecomposeTime === config.videoDecomposeTime &&
             this.hideEmptySubs === config.hideEmptySubs &&
-            this.hideShorts == config.hideShorts;
+            Configuration.hideShortsEqual(this.hideShorts, config.hideShorts);
+    }
 
+    private static hideShortsEqual(a: { [x: string]: boolean }, b: { [x: string]: boolean }): boolean {
+        if (a === b) {
+            return true;
+        }
+        if (!a || !b) {
+            return false;
+        }
+        const aKeys = Object.keys(a);
+        const bKeys = Object.keys(b);
+        if (aKeys.length !== bKeys.length) {
+            return false;
+        }
+        return aKeys.every(key => a[key] === b[key]);
     }
 }

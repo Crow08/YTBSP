@@ -1,11 +1,14 @@
 import Video from "./Model/Video";
 
 export default async (plistID: string, options: { limit: number; hideShorts: boolean }): Promise<Video[]> => {
-    const body = getPlaylistPageBody(plistID, options.hideShorts);
-    const contentJson = JSON.parse(await body)["contents"]["twoColumnBrowseResultsRenderer"]["tabs"][0]["tabRenderer"]["content"];
+    const json = await getPlaylistPageJson(plistID, options.hideShorts);
+    const contentJson = json?.["contents"]?.["twoColumnBrowseResultsRenderer"]?.["tabs"]?.[0]?.["tabRenderer"]?.["content"];
     let allItems: any[];
-    if ("undefined" !== typeof contentJson["sectionListRenderer"]) {
-        const sectionContents = contentJson["sectionListRenderer"]["contents"][0]["itemSectionRenderer"]["contents"];
+    if (contentJson && "undefined" !== typeof contentJson["sectionListRenderer"]) {
+        const sectionContents = contentJson["sectionListRenderer"]["contents"]?.[0]?.["itemSectionRenderer"]?.["contents"];
+        if (!Array.isArray(sectionContents) || 0 === sectionContents.length) {
+            throw new Error("Unknown Subscription Format!");
+        }
         if ("undefined" !== typeof sectionContents[0]["playlistVideoListRenderer"]) {
             // Old format: videos wrapped in a playlistVideoListRenderer.
             allItems = sectionContents[0]["playlistVideoListRenderer"]["contents"];
@@ -22,21 +25,39 @@ export default async (plistID: string, options: { limit: number; hideShorts: boo
     return convertToVideos(allItems);
 };
 
+const CLIENT_VERSION_STORAGE_KEY = "YTBSP_clientVersion";
+
 /**
  * The InnerTube client version YouTube itself is currently using.
+ * Cached in localStorage so early startup prefetches can run before YouTube's
+ * inline ytcfg script finishes executing.
  */
-function getClientVersion(): string {
+export function getClientVersion(): string {
     const ytcfg = (window as any).ytcfg;
     const version = ytcfg?.get?.("INNERTUBE_CONTEXT_CLIENT_VERSION") ??
         ytcfg?.data_?.["INNERTUBE_CONTEXT_CLIENT_VERSION"];
     if ("string" === typeof version && "" !== version) {
+        try {
+            if (localStorage.getItem(CLIENT_VERSION_STORAGE_KEY) !== version) {
+                localStorage.setItem(CLIENT_VERSION_STORAGE_KEY, version);
+            }
+        } catch {
+            // Ignore storage quota / privacy mode errors.
+        }
         return version;
     }
-    console.warn("Could not read INNERTUBE_CONTEXT_CLIENT_VERSION from ytcfg, falling back to a hard coded version.");
+    try {
+        const cached = localStorage.getItem(CLIENT_VERSION_STORAGE_KEY);
+        if (cached) {
+            return cached;
+        }
+    } catch {
+        // Ignore storage errors.
+    }
     return "";
 }
 
-async function getPlaylistPageBody(playlistId: string, hideShorts: boolean): Promise<string> {
+async function getPlaylistPageJson(playlistId: string, hideShorts: boolean): Promise<any> {
     const payload = {
         "context": {
             "client": {
@@ -48,7 +69,7 @@ async function getPlaylistPageBody(playlistId: string, hideShorts: boolean): Pro
         "browseId": `VL${playlistId}`,
         "params": hideShorts ? "wgYCEAE%3D" : "" // exclude for shorts / only shorts: "params": "wgYCGAE%3D"
     };
-    const response = await fetch("https://www.youtube.com/youtubei/v1/browse", {
+    const response = await fetch("https://www.youtube.com/youtubei/v1/browse?prettyPrint=false", {
         method: "POST",
         headers: {
             "Content-Type": "application/json"
@@ -58,23 +79,24 @@ async function getPlaylistPageBody(playlistId: string, hideShorts: boolean): Pro
     if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
     }
-    return await response.text();
+    return await response.json();
 }
 
 function convertToVideos(items: any[]): Video[] {
     const videos: Video[] = [];
+    const now = Date.now();
     items.forEach(item => {
         if ("undefined" !== typeof item["playlistVideoRenderer"]) {
-            videos.push(convertClassicItemToVideo(item["playlistVideoRenderer"]));
+            videos.push(convertClassicItemToVideo(item["playlistVideoRenderer"], now));
         } else if ("undefined" !== typeof item["lockupViewModel"]) {
-            const video = convertLockupItemToVideo(item["lockupViewModel"]);
+            const video = convertLockupItemToVideo(item["lockupViewModel"], now);
             if (video !== null) {
                 videos.push(video);
             }
         } else if ("undefined" !== typeof item["continuationItemRenderer"] ||
-            "undefined" !== typeof item["continuationItemViewModel"]) {
-            // Pagination token, no video data. The view model variant is the
-            // new format's counterpart and accompanies lockupViewModel items.
+            "undefined" !== typeof item["continuationItemViewModel"] ||
+            "undefined" !== typeof item["richGridRenderer"]) {
+            // Pagination token or Shorts shelf (richGridRenderer), no standard playlist video item.
         } else {
             console.error(`unknown Error:\n${JSON.stringify(item)}`);
         }
@@ -83,14 +105,14 @@ function convertToVideos(items: any[]): Video[] {
     return videos;
 }
 
-function convertClassicItemToVideo(videoItem): Video {
+function convertClassicItemToVideo(videoItem, now: number): Video {
     const vid = new Video(videoItem["videoId"]);
     vid.title = videoItem["title"]["runs"][0]["text"];
     vid.duration = videoItem["lengthText"] ? videoItem["lengthText"]["simpleText"] : "streaming";
     vid.thumb = videoItem["thumbnail"]["thumbnails"][0]["url"];
     vid.thumbLarge = videoItem["thumbnail"]["thumbnails"][videoItem["thumbnail"]["thumbnails"].length - 1]["url"];
     // Try to get upload information from accessibility data.
-    const uploadInfo = extractUploadInformation(videoItem);
+    const uploadInfo = extractUploadInformation(videoItem, now);
     vid.uploaded = uploadInfo.uploaded;
     vid.pubDate = uploadInfo.pubDate;
 
@@ -100,7 +122,7 @@ function convertClassicItemToVideo(videoItem): Video {
     return vid;
 }
 
-function convertLockupItemToVideo(lockupItem): Video | null {
+function convertLockupItemToVideo(lockupItem, now: number): Video | null {
     if ("undefined" === typeof lockupItem["contentId"]) {
         console.error(`unknown lockup format:\n${JSON.stringify(lockupItem)}`);
         return null;
@@ -120,7 +142,7 @@ function convertLockupItemToVideo(lockupItem): Video | null {
     vid.duration = extractDurationFromOverlays(thumbnailViewModel["overlays"]);
 
     // Try to get upload information from the metadata rows (e.g. "2 days ago").
-    const uploadInfo = parseUploadedText(extractMetadataTexts(lockupItem));
+    const uploadInfo = parseUploadedText(extractMetadataTexts(lockupItem), now);
     vid.uploaded = uploadInfo.uploaded;
     vid.pubDate = uploadInfo.pubDate;
     return vid;
@@ -158,18 +180,19 @@ function extractMetadataTexts(lockupItem): string[] {
     return texts;
 }
 
-function extractUploadInformation(videoItem): { "uploaded": string, "pubDate": Date | null } {
+function extractUploadInformation(videoItem, now: number): { "uploaded": string, "pubDate": Date | null } {
     const videoInfo = videoItem["videoInfo"];
     if (typeof videoInfo !== "undefined" && typeof videoInfo["runs"] !== "undefined") {
         const videoInfoTextRuns = videoInfo["runs"] as { "text": string }[];
-        return parseUploadedText(videoInfoTextRuns.map(run => run.text));
+        return parseUploadedText(videoInfoTextRuns.map(run => run.text), now);
     }
     return {"uploaded": "unknown", "pubDate": null};
 }
 
-function parseUploadedText(texts: string[]): { "uploaded": string, "pubDate": Date | null } {
+const NUMBER_REGEX = /\d+/;
+
+function parseUploadedText(texts: string[], now: number): { "uploaded": string, "pubDate": Date | null } {
     const result: { uploaded: string, pubDate: Date | null } = {"uploaded": "unknown", "pubDate": null};
-    const numberRegex = /\d+/g;
 
     for (const text of texts) {
         let durationAgo: string = null;
@@ -180,10 +203,10 @@ function parseUploadedText(texts: string[]): { "uploaded": string, "pubDate": Da
         }
         if (durationAgo) {
             result.uploaded = durationAgo;
-            const numberParts = numberRegex.exec(result.uploaded);
+            const numberParts = NUMBER_REGEX.exec(result.uploaded);
             const unit = getTimeUnit(result.uploaded);
             if (!!unit && !!numberParts && numberParts.length !== 0 && !!Number(numberParts[0])) {
-                result.pubDate = subtractFromNow(Number(numberParts[0]), unit);
+                result.pubDate = subtractFromNow(Number(numberParts[0]), unit, now);
             }
         }
     }
@@ -209,8 +232,8 @@ function getTimeUnit(time: string): string | null {
     return null;
 }
 
-function subtractFromNow(amount: number, unit: string): Date {
-    const date = new Date();
+function subtractFromNow(amount: number, unit: string, now: number): Date {
+    const date = new Date(now);
     switch (unit) {
       case 'y': // years
         date.setFullYear(date.getFullYear() - amount);

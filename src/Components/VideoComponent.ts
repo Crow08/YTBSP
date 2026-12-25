@@ -20,12 +20,14 @@ let activeOnYTAction: (e: CustomEvent) => void = null;
 
 export default class VideoComponent extends Component {
     videoId: string;
+    private channelId: string;
     private thumbItem: JQuery;
     private closeItem: JQuery;
     private addToQueueItem: JQuery;
     private titleItem: JQuery;
     private clipItem: JQuery;
     private enlargeTimeout: Timeout = null;
+    private previewPrefetchTimeout: Timeout = null;
     private previewTimeout: Timeout = null;
     private previewInterval: Timeout = null;
     private previewItem: JQuery = null;
@@ -33,12 +35,20 @@ export default class VideoComponent extends Component {
     private uploadItem: JQuery;
     private durationItem: JQuery;
 
-    constructor(video: Video) {
+    constructor(video: Video, channelId: string) {
         super($("<li/>", {"class": "ytbsp-video-item"}));
         this.videoId = video.id;
+        this.channelId = channelId;
         this.clipItem = $("<a/>", {"href": `/watch?v=${video.id}`, "class": "ytbsp-clip"});
         this.closeItem = $("<div/>", {"class": "ytbsp-x", "html": "X"});
-        this.thumbItem = $("<img src=\"\" alt=\"loading...\"/>", {"class": "ytbsp-thumb"});
+        this.thumbItem = $("<img/>", {
+            "class": "ytbsp-thumb",
+            "alt": ""
+        }).attr({
+            "width": "160",
+            "height": "90",
+            "decoding": "async"
+        });
         this.durationItem = $("<span/>", {"class": "ytbsp-duration", "html": video.duration ? video.duration : ""});
         this.titleItem = $("<a/>", {
             "href": `/watch?v=${video.id}`,
@@ -84,7 +94,7 @@ export default class VideoComponent extends Component {
             dataService.upsertVideo(video.id, (video) => {
                 video.removed = true;
                 return video;
-            });
+            }, false, this.channelId);
         });
 
         // This adds clicked video to a magical invisible YouTube playlist.
@@ -109,14 +119,14 @@ export default class VideoComponent extends Component {
     private loadThumbnail(): void {
         const src = this.thumbItem.attr("src");
         if ("undefined" === typeof src || "" === src) {
-            this.thumbItem.attr("src", dataService.getVideo(this.videoId).thumb);
+            this.thumbItem.attr("src", dataService.getVideo(this.videoId, this.channelId).thumb);
         }
         // The thumbnail stays loaded, no need to keep observing.
         pageService.unobserveInView(this.component.get(0));
     }
 
     update(): void {
-        const video = dataService.getVideo(this.videoId);
+        const video = dataService.getVideo(this.videoId, this.channelId);
         this.durationItem.html(video.duration ? video.duration : "");
     }
 
@@ -180,7 +190,7 @@ export default class VideoComponent extends Component {
 
     private enlargeThumbnail(enlargeFactor: number) {
         const info = $("p", this.component);
-        this.thumbItem.attr("src", dataService.getVideo(this.videoId).thumbLarge);
+        this.thumbItem.attr("src", dataService.getVideo(this.videoId, this.channelId).thumbLarge);
         this.thumbItem.addClass("ytbsp-thumb-large");
         this.thumbItem.css("width", `${160 * enlargeFactor + 1}px`);
         this.thumbItem.css("height", `${90 * enlargeFactor + 1}px`);
@@ -223,15 +233,24 @@ export default class VideoComponent extends Component {
 
     // Play a muted preview of the video after hovering the thumbnail for a while.
     private startPreviewTimeout(): void {
-        if (!configService.getConfig().hoverPreview) {
+        const config = configService.getConfig();
+        if (!config.hoverPreview) {
             return;
         }
         // Upcoming premieres have nothing to play yet.
-        if (dataService.getVideo(this.videoId).premiere) {
+        if (dataService.getVideo(this.videoId, this.channelId).premiere) {
             return;
         }
         if (null === this.previewTimeout && null === this.previewItem) {
-            this.previewTimeout = setTimeout(() => this.startPreview(), configService.getConfig().previewDelay);
+            // Prefetch storyboard metadata slightly early so network latency overlaps the hover delay.
+            const prefetchDelay = Math.min(config.enlargeDelay, config.previewDelay);
+            if (prefetchDelay < config.previewDelay && null === this.previewPrefetchTimeout) {
+                this.previewPrefetchTimeout = setTimeout(() => {
+                    this.previewPrefetchTimeout = null;
+                    void getStoryboard(this.videoId).catch(() => undefined);
+                }, prefetchDelay);
+            }
+            this.previewTimeout = setTimeout(() => this.startPreview(), config.previewDelay);
         }
     }
 
@@ -293,6 +312,8 @@ export default class VideoComponent extends Component {
     }
 
     private abortPreviewTimeout(): void {
+        clearTimeout(this.previewPrefetchTimeout);
+        this.previewPrefetchTimeout = null;
         clearTimeout(this.previewTimeout);
         this.previewTimeout = null;
     }

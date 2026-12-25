@@ -8,10 +8,10 @@ import persistenceService from "./Services/PersistenceService";
 
 console.log("script start");
 
-if (getPageState() !== PageState.START_PAGE && 'requestIdleCallback' in window) {
+if (getPageState() !== PageState.START_PAGE && "requestIdleCallback" in window) {
     requestIdleCallback(startup, { timeout: 5000 });
 } else {
-    setTimeout(startup, 0);
+    startup();
 }
 
 function startup() {
@@ -19,10 +19,6 @@ function startup() {
 
     const ytbspComponent = new YTBSPComponent();
 
-    const atScriptDataLoaded = () => {
-        console.log("script data loaded");
-        ytbspComponent.startLoading();
-    };
     const atDocumentReady = () => {
         console.log("document ready");
         pageService.injectYTBSP(ytbspComponent);
@@ -37,9 +33,15 @@ function startup() {
 
     pageService.addDocumentReadyListener(atDocumentReady);
 
-    persistenceService.loadConfig().then((config) => {
+    try {
+        const config = persistenceService.loadConfigSync();
         configService.setConfig(config);
-        persistenceService.loadVideoInfo().then((subs) => {
+        pageService.addThumbnailEnlargeCss();
+
+        const subs = persistenceService.loadVideoInfoSync();
+        if (null === subs) {
+            console.error("Error parsing video cache!");
+        } else {
             subs.forEach((subDTO) => {
                 try {
                     if (!subDTO || "string" !== typeof subDTO.channelId || "" === subDTO.channelId) {
@@ -53,9 +55,10 @@ function startup() {
                     console.error("Failed to restore subscription from video cache:", subDTO, error);
                 }
             });
-            atScriptDataLoaded();
-        }).catch(e => console.error(e));
-        pageService.addThumbnailEnlargeCss();
-    }).catch(e => console.error(e));
-
+        }
+        console.log("script data loaded");
+        ytbspComponent.startLoading();
+    } catch (e) {
+        console.error(e);
+    }
 }

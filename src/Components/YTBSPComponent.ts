@@ -9,11 +9,12 @@ import SettingsModalComponent from "./SettingsModalComponent";
 import SubListComponent from "./SubListComponent";
 
 export default class YTBSPComponent extends Component {
-    private subList: SubListComponent;
+    private subList: SubListComponent = null;
+    private dataReady = false;
     private loader: ComponentUtils.Loader;
     private refresh: JQuery;
     private toggleSlider: ComponentUtils.Slider;
-    private isNative = false;
+    private isNative = document.location.pathname.length > 1;
     private toggleGuide = false;
     private modal: ModalComponent;
 
@@ -22,6 +23,9 @@ export default class YTBSPComponent extends Component {
         this.loader = ComponentUtils.getLoader("ytbsp-main-loader");
         this.refresh = $("<button/>", {"id": "ytbsp-refresh", "class": "ytbsp-func", "html": "&#x27F3;"});
         this.refresh.click(() => {
+            if (!this.subList) {
+                return;
+            }
             this.toggleLoaderRefresh(true);
             this.subList.updateAllSubs().finally(() => this.toggleLoaderRefresh(false));
         });
@@ -75,35 +79,39 @@ export default class YTBSPComponent extends Component {
         playerService.togglePictureInPicturePlayer(!this.isNative);
     }
 
-    showNative(retry = 8): void {
-        if (this.subList) {
-            pageService.showNative();
-            this.subList.component.hide();
-            this.isNative = true;
-            this.toggleSlider.setValue(this.isNative);
-            if (this.toggleGuide && retry == 8) {
-                pageService.toggleGuide();
-            }
-        } else if (retry > 0) {
-            setTimeout(() => this.showNative(--retry), 250);
+    showNative(): void {
+        pageService.showNative();
+        this.subList?.component.hide();
+        this.isNative = true;
+        this.toggleSlider.setValue(this.isNative);
+        if (this.toggleGuide) {
+            pageService.toggleGuide();
         }
     }
 
-    hideNative(retry = 8): void {
-        if (this.subList) {
-            pageService.hideNative();
-            this.subList.component.show();
-            this.isNative = false;
-            this.toggleSlider.setValue(this.isNative);
-            if (this.toggleGuide && retry == 8) {
-                pageService.toggleGuide();
-            }
-        } else if (retry > 0) {
-            setTimeout(() => this.hideNative(--retry), 250);
+    hideNative(): void {
+        this.ensureSubListLoaded();
+        pageService.hideNative();
+        this.subList?.component.show();
+        this.isNative = false;
+        this.toggleSlider.setValue(this.isNative);
+        if (this.toggleGuide) {
+            pageService.toggleGuide();
         }
     }
 
     startLoading(): void {
+        this.dataReady = true;
+        // Defer subscription loading on non-start pages (e.g. /watch) until YTBSP is shown.
+        if (!this.isNative) {
+            this.ensureSubListLoaded();
+        }
+    }
+
+    private ensureSubListLoaded(): void {
+        if (this.subList || !this.dataReady) {
+            return;
+        }
         this.subList = new SubListComponent();
         this.component.append(this.subList.component);
     }
@@ -123,10 +131,10 @@ export default class YTBSPComponent extends Component {
 
     private toggleLoaderRefresh(loading: boolean): void {
         if (loading) {
-            this.loader.component.show();
+            this.loader.showLoader();
             this.refresh.hide();
         } else {
-            this.loader.component.hide();
+            this.loader.hideLoader();
             this.refresh.show();
         }
     }

@@ -31,11 +31,11 @@ const bodyStyleStartPage = `${YT_START_PAGE_BODY} { margin-top: 0px; background:
 const bodyStyleVideo = `${YT_START_PAGE_BODY} { background: transparent; margin-top: 0px; }
     ${YT_GUIDE} { z-index: 3000 !important; width: var(--app-drawer-width, 256px); }`;
 const bodyStyleSearch = `${YT_START_PAGE_BODY} { background: transparent; margin-top: -20px; }
-    ${YT_GUIDE} { z-index: 3000; !important;}`;
-const bodyStyleDefault = `${YT_START_PAGE_BODY} { background: transparent; margin-top: -30px;}
-    ${YT_GUIDE} { z-index: 3000; !important;}`;
+    ${YT_GUIDE} { z-index: 3000 !important; }`;
+const bodyStyleDefault = `${YT_START_PAGE_BODY} { background: transparent; margin-top: -30px; }
+    ${YT_GUIDE} { z-index: 3000 !important; }`;
 const bodyStylePlaylist = `${YT_START_PAGE_BODY} { background: transparent; margin-top: -60px; }
-    ${YT_GUIDE} { z-index: 3000; !important;}
+    ${YT_GUIDE} { z-index: 3000 !important; }
     ${YT_START_PAGE_BODY} ${YT_PLAYLIST_SIDEBAR} {padding-top: 54px;}`;
 
 export enum PageState {
@@ -201,26 +201,36 @@ class PageService {
         this.inViewCallbacks.delete(element);
     }
 
+    private setStyleElement(id: string, cssText: string): void {
+        let css = document.getElementById(id) as HTMLStyleElement | null;
+        if (!css) {
+            css = document.createElement("style");
+            css.id = id;
+            (document.head || document.documentElement).appendChild(css);
+        }
+        if (css.textContent !== cssText) {
+            css.textContent = cssText;
+        }
+    }
+
     updateNativeStyleRuleModifications(state?: PageState) {
-        $("#ytbsp-yt-css").remove();
-        const css = document.createElement("style");
-        css.id = "ytbsp-yt-css";
-        document.head.appendChild(css);
-        $("#ytbsp-yt-css").html(getStyleRulesForPageState(state ? state : getPageState()));
+        this.setStyleElement("ytbsp-yt-css", getStyleRulesForPageState(state ? state : getPageState()));
     }
 
     updateHideNativeStyle(hideNative: boolean) {
-        $("#ytbsp-hideNative-css").remove();
+        const existing = document.getElementById("ytbsp-hideNative-css");
         if (hideNative) {
-            const css = document.createElement("style");
-            css.id = "ytbsp-hideNative-css";
-            document.head.appendChild(css);
-            $("#ytbsp-hideNative-css").html(YT_START_PAGE_BODY + "{display: none!important;}" + YT_HOMEPAGE_SKELETON + "{display: none!important;}");
+            this.setStyleElement(
+                "ytbsp-hideNative-css",
+                YT_START_PAGE_BODY + "{display: none!important;}" + YT_HOMEPAGE_SKELETON + "{display: none!important;}"
+            );
+        } else {
+            existing?.remove();
+            // TODO: Workaround: After a switch back to the native page thumbnails won't load.
+            setTimeout(() => {
+                window.dispatchEvent(new Event("resize"));
+            }, 200);
         }
-        // TODO: Workaround: After a switch back to the native page thumbnails won't load.
-        setTimeout(() => {
-            window.dispatchEvent(new Event("resize"));
-        }, 200);
     }
 
     addThumbnailEnlargeCss() {
@@ -228,13 +238,10 @@ class PageService {
         if (1 >= enlargeFactorNative) {
             return;
         }
-        const altBorderColor = this.isDarkModeEnabled() ? "#737373" : "#737373";
+        const altBorderColor = "#737373";
         const enlargeDelay = configService.getConfig().enlargeDelay;
-        $("#ytbsp-css-thumb").remove();
-        const css = document.createElement("style");
-        css.id = "ytbsp-css-thumb";
-        document.head.appendChild(css);
-        $("#ytbsp-css-thumb").html(
+        this.setStyleElement(
+            "ytbsp-css-thumb",
             `ytd-thumbnail.ytd-grid-video-renderer:hover,
             ytd-thumbnail.ytd-compact-video-renderer:hover {
             transform: scale(${enlargeFactorNative});
@@ -244,7 +251,8 @@ class PageService {
         }
         ytd-thumbnail { padding: ${enlargeFactorNative / 2.0}px }
         #video-title { width: 200px; }
-        #scroll-container.yt-horizontal-list-renderer { overflow: visible; }`);
+        #scroll-container.yt-horizontal-list-renderer { overflow: visible; }`
+        );
     }
 
     isDarkModeEnabled(): boolean {

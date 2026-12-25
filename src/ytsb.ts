@@ -25,17 +25,17 @@ export default (videoId: string): Promise<Storyboard | null> => {
     return storyboard;
 };
 
+const STORYBOARD_SPEC_REGEX = /"playerStoryboardSpecRenderer"\s*:\s*\{\s*"spec"\s*:\s*"((?:\\.|[^"\\])*)"/u;
+
 async function fetchStoryboard(videoId: string): Promise<Storyboard | null> {
-    const response = await fetch(`https://www.youtube.com/watch?v=${videoId}`);
+    const controller = new AbortController();
+    const response = await fetch(`https://www.youtube.com/watch?v=${videoId}`, {
+        signal: controller.signal
+    });
     if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
     }
-    const html = await response.text();
-    const match = html.match(/ytInitialPlayerResponse\s*=\s*(\{.+?\});(?:\s*var\s|\s*<\/script>)/su);
-    if (!match) {
-        return null;
-    }
-    const spec: string = JSON.parse(match[1])?.["storyboards"]?.["playerStoryboardSpecRenderer"]?.["spec"];
+    const spec = await readStoryboardSpec(response, controller);
     if (!spec) {
         return null;
     }
@@ -59,4 +59,48 @@ async function fetchStoryboard(videoId: string): Promise<Storyboard | null> {
         "rows": Number(level[3]),
         "cols": Number(level[4])
     };
+}
+
+async function readStoryboardSpec(response: Response, controller: AbortController): Promise<string | null> {
+    if (!response.body) {
+        const html = await response.text();
+        return extractSpecFromText(html);
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    try {
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done) {
+                buffer += decoder.decode();
+                return extractSpecFromText(buffer);
+            }
+            buffer += decoder.decode(value, { stream: true });
+            const spec = extractSpecFromText(buffer);
+            if (spec) {
+                controller.abort();
+                return spec;
+            }
+            // Keep a sliding tail large enough to catch a spec split across chunks.
+            if (buffer.length > 200000) {
+                buffer = buffer.slice(-50000);
+            }
+        }
+    } catch (error) {
+        if ((error as { name?: string })?.name === "AbortError") {
+            return null;
+        }
+        throw error;
+    } finally {
+        reader.releaseLock();
+    }
+}
+
+function extractSpecFromText(text: string): string | null {
+    const match = STORYBOARD_SPEC_REGEX.exec(text);
+    if (!match) {
+        return null;
+    }
+    return JSON.parse(`"${match[1]}"`) as string;
 }

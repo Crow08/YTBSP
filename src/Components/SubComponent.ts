@@ -9,11 +9,14 @@ import * as ComponentUtils from "./ComponentUtils";
 import { Loader } from "./ComponentUtils";
 import VideoComponent from "./VideoComponent";
 
+const VIDEO_LIST_CONFIG_KEYS = ["maxVideosPerRow", "maxVideosPerSub", "hideOlderVideos", "videoDecomposeTime"];
+
 export default class SubComponent extends Component {
     channelId: string;
     private videoList: JQuery;
     private videoComponents: VideoComponent[] = [];
     private videoComponentMap: Map<string, VideoComponent> = new Map();
+    private lastRenderedMaxPerRow = -1;
     private loader: Loader;
 
     private isExpanded: boolean;
@@ -111,29 +114,39 @@ export default class SubComponent extends Component {
     }
 
     // Fetches and rebuilds subscription row based on updated videos.
-    reloadSubVideos(): Promise<void> {
+    reloadSubVideos(prefetched?: Promise<Video[]>, waitBeforeRender?: Promise<void>): Promise<void> {
         if (!this.videosInitialized) {
-            return this.initVideos();
+            return this.initVideos(prefetched, waitBeforeRender);
         }
         this.loader.showLoader();
-        const hideShorts = {...configService.getConfig().hideShorts};
-        return new Promise<void>((resolve, reject) => {
-            ytpl(dataService.getSubscription(this.channelId).playlistId, {
-                limit: configService.getConfig().maxVideosPerSub,
-                hideShorts: hideShorts[this.channelId]
-            })
-                .then((response) => {
-                    this.processRequestVideos(response);
-                    this.updateVideoList();
-                    resolve();
-                }).catch(reject);
+        const config = configService.getConfig();
+        const request = prefetched ?? ytpl(dataService.getSubscription(this.channelId).playlistId, {
+            limit: config.maxVideosPerSub,
+            hideShorts: config.hideShorts[this.channelId]
         });
+        return request
+            .then(async (response) => {
+                this.processRequestVideos(response);
+                if (waitBeforeRender) {
+                    await waitBeforeRender;
+                }
+                this.updateVideoList();
+            })
+            .finally(() => {
+                this.loader.hideLoader();
+            });
     }
 
-    initVideos(): Promise<void> {
+    initVideos(prefetched?: Promise<Video[]>, waitBeforeRender?: Promise<void>): Promise<void> {
         this.videosInitialized = true;
-        return this.reloadSubVideos().then(() => {
-            configService.addChangeListener(() => this.updateVideoList());
+        return this.reloadSubVideos(prefetched, waitBeforeRender).then(() => {
+            configService.addChangeListener((_config, changedKeys) => {
+                if (!changedKeys || VIDEO_LIST_CONFIG_KEYS.some(key => changedKeys.has(key))) {
+                    this.updateVideoList();
+                } else if (changedKeys.has("hideEmptySubs")) {
+                    this.updateHiddenState();
+                }
+            });
             dataService.addSubscriptionChangeListener(this.channelId, () => this.updateVideoList());
         }).catch((error) => {
             console.error(`Failed to (re-)load playlist for channel: ${this.channelId}`, error);
@@ -142,86 +155,85 @@ export default class SubComponent extends Component {
 
     // (Re-)Build the list of videos.
     updateVideoList(): void {
-        this.loader.showLoader();
-        let visibleItemIndex = 0;
-        const limit = this.isExpanded ? configService.getConfig().maxVideosPerSub : configService.getConfig().maxVideosPerRow;
+        const config = configService.getConfig();
+        const limit = this.isExpanded ? config.maxVideosPerSub : config.maxVideosPerRow;
+        const maxPerRow = config.maxVideosPerRow;
         const videoListElement = this.videoList.get(0);
         if (!videoListElement) {
-            this.loader.hideLoader();
             return;
         }
 
-        const fragment = document.createDocumentFragment();
+        const now = Date.now();
         const newVideoComponents: VideoComponent[] = [];
+        const videos = dataService.getSubscription(this.channelId).videos;
 
-        dataService.getSubscription(this.channelId).videos.forEach((video) => {
-            if (visibleItemIndex >= limit) {
-                return;
-            }
-            if (video.title === undefined || video.removed || this.isVideoHidden(video)) {
-                return;
+        for (let i = 0; i < videos.length && newVideoComponents.length < limit; i++) {
+            const video = videos[i];
+            if (video.title === undefined || video.removed || this.isVideoHidden(video, now, config.hideOlderVideos, config.videoDecomposeTime)) {
+                continue;
             }
             let videoComponent = this.videoComponentMap.get(video.id);
             if ("undefined" === typeof videoComponent) {
-                videoComponent = new VideoComponent(video);
+                videoComponent = new VideoComponent(video, this.channelId);
             } else {
                 videoComponent.update();
             }
-            const element = videoComponent.component.detach().get(0);
-            if (!element) {
-                return;
-            }
-            fragment.appendChild(element);
             newVideoComponents.push(videoComponent);
-            visibleItemIndex++;
-            if (visibleItemIndex % configService.getConfig().maxVideosPerRow === 0 && visibleItemIndex !== 0) {
-                const br = document.createElement("br");
-                br.className = "ytbsp-row-break";
-                fragment.appendChild(br);
-            }
-        });
+        }
 
-        videoListElement.replaceChildren(fragment);
+        const sameLayout =
+            this.lastRenderedMaxPerRow === maxPerRow &&
+            newVideoComponents.length === this.videoComponents.length &&
+            newVideoComponents.every((comp, idx) => comp === this.videoComponents[idx]);
 
-        // Remove any unused components from the map.
-        const newVideoComponentMap = new Map(newVideoComponents.map(component => [component.videoId, component]));
-        this.videoComponentMap.forEach((component, videoId) => {
-            if (!newVideoComponentMap.has(videoId)) {
-                component.dispose();
+        if (!sameLayout) {
+            const fragment = document.createDocumentFragment();
+            for (let i = 0; i < newVideoComponents.length; i++) {
+                const element = newVideoComponents[i].component.get(0);
+                if (!element) {
+                    continue;
+                }
+                fragment.appendChild(element);
+                if ((i + 1) % maxPerRow === 0) {
+                    const br = document.createElement("br");
+                    br.className = "ytbsp-row-break";
+                    fragment.appendChild(br);
+                }
             }
-        });
-        this.videoComponentMap = newVideoComponentMap;
-        this.videoComponents = newVideoComponents;
+
+            videoListElement.replaceChildren(fragment);
+
+            // Remove any unused components from the map.
+            const newVideoComponentMap = new Map(newVideoComponents.map(component => [component.videoId, component]));
+            this.videoComponentMap.forEach((component, videoId) => {
+                if (!newVideoComponentMap.has(videoId)) {
+                    component.dispose();
+                }
+            });
+            this.videoComponentMap = newVideoComponentMap;
+            this.videoComponents = newVideoComponents;
+            this.lastRenderedMaxPerRow = maxPerRow;
+        }
 
         this.updateHiddenState();
-        this.loader.hideLoader();
     }
 
-    //calulate how old the video is and if its too old
-    isVideoOld(pubdate: Date): boolean {
-        let isOld = false;
-        if (pubdate === undefined) {
+    // Calculate how old the video is and if it's too old.
+    isVideoOld(pubdate: Date, now = Date.now(), decomposeDays = configService.getConfig().videoDecomposeTime): boolean {
+        if (pubdate === undefined || pubdate === null) {
             return false;
         }
-        const today = new Date();
-
-        if (((today.getTime() - pubdate.getTime()) / (1000 * 3600 * 24)) > configService.getConfig().videoDecomposeTime) {
-            isOld = true;
-        }
-        return isOld;
+        return ((now - pubdate.getTime()) / (1000 * 3600 * 24)) > decomposeDays;
     }
 
-    private isVideoHidden(video: Video) {
-        return configService.getConfig().hideOlderVideos && this.isVideoOld(video.pubDate);
+    private isVideoHidden(video: Video, now: number, hideOlderVideos: boolean, decomposeDays: number): boolean {
+        return hideOlderVideos && this.isVideoOld(video.pubDate, now, decomposeDays);
     }
 
-    // Hides subscription if needed.
+    // Hides subscription if needed via CSS class to avoid getComputedStyle forced reflows.
     private updateHiddenState(): void {
-        if (this.videoComponents.length === 0 && configService.getConfig().hideEmptySubs) {
-            this.component.hide();
-        } else {
-            this.component.show();
-        }
+        const shouldHide = this.videoComponents.length === 0 && configService.getConfig().hideEmptySubs;
+        this.component[0]?.classList.toggle("ytbsp-hidden", shouldHide);
     }
 
     private processRequestVideos(response: Video[]): void {

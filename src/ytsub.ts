@@ -7,10 +7,10 @@ export interface SubscriptionListResult {
 }
 
 export default async (): Promise<SubscriptionListResult> => {
-    const body = getSubPageBody();
+    const body = await getSubPageBody();
 
-    const contentJson = getContentJson(await body)["contents"]["twoColumnBrowseResultsRenderer"]["tabs"][0]["tabRenderer"]["content"]["sectionListRenderer"];
-    const cfgJson = getConfigurationJson(await body);
+    const contentJson = getContentJson(body)["contents"]["twoColumnBrowseResultsRenderer"]["tabs"][0]["tabRenderer"]["content"]["sectionListRenderer"];
+    const cfgJson = getConfigurationJson(body);
 
     let allItems = contentJson["contents"][0]["itemSectionRenderer"]["contents"][0]["shelfRenderer"]["content"]["expandedShelfContentsRenderer"]["items"];
     let complete = true;
@@ -21,8 +21,7 @@ export default async (): Promise<SubscriptionListResult> => {
             try {
                 const continuationToken = continuation["continuationItemRenderer"]["continuationEndpoint"]["continuationCommand"]["token"];
                 const clickTrackingParams = continuation["continuationItemRenderer"]["continuationEndpoint"]["clickTrackingParams"];
-                const spfBody = getSubContinuationBody(cfgJson, continuationToken, clickTrackingParams);
-                const continuationJson = JSON.parse(await spfBody);
+                const continuationJson = await getSubContinuationJson(cfgJson, continuationToken, clickTrackingParams);
                 const spfItems = continuationJson["onResponseReceivedActions"][0]["appendContinuationItemsAction"]["continuationItems"][0]["itemSectionRenderer"]["contents"][0]["shelfRenderer"]["content"]["expandedShelfContentsRenderer"]["items"];
                 continuation = continuationJson["onResponseReceivedActions"][0]["appendContinuationItemsAction"]["continuationItems"][1];
                 allItems = allItems.concat(spfItems);
@@ -42,37 +41,41 @@ export default async (): Promise<SubscriptionListResult> => {
 };
 
 function getConfigurationJson(body: string): any {
-    let jsonString: string;
-    if (body.search("window\\.ytplayer = \\{\\};ytcfg\\.set") !== -1) {
-        jsonString = body.substring(body.search("window\\.ytplayer = \\{\\};ytcfg\\.set") + 31);
-        jsonString = jsonString.substring(0, jsonString.search("ytcfg\\.set"));
+    let startIdx = body.indexOf("window.ytplayer = {};ytcfg.set");
+    let endIdx: number;
+    if (startIdx !== -1) {
+        startIdx += 31;
+        endIdx = body.indexOf("ytcfg.set", startIdx);
     } else {
-        jsonString = body.substring(body.search("window\\.ytplayer=\\{\\};\nytcfg\\.set") + 30);
-        jsonString = jsonString.substring(0, jsonString.search("\\;var setMessage=function\\(msg\\)"));
+        startIdx = body.indexOf("window.ytplayer={};\nytcfg.set") + 30;
+        endIdx = body.indexOf(";var setMessage=function(msg)", startIdx);
     }
 
-    jsonString = jsonString.trim();
-    while (jsonString.length > 0 && jsonString[jsonString.length - 1] !== "}") {
-        jsonString = jsonString.substring(0, jsonString.length - 1);
+    let jsonString = endIdx !== -1 ? body.substring(startIdx, endIdx) : body.substring(startIdx);
+    const lastBrace = jsonString.lastIndexOf("}");
+    if (lastBrace !== -1) {
+        jsonString = jsonString.substring(0, lastBrace + 1);
     }
-    return JSON.parse(jsonString);
+    return JSON.parse(jsonString.trim());
 }
 
 function getContentJson(body: string): any {
-    let jsonString: string;
-    if (body.search("window\\[\"ytInitialData\"\\]") !== -1) {
-        jsonString = body.substring(body.search("window\\[\"ytInitialData\"\\]") + 25);
-        jsonString = jsonString.substring(0, jsonString.search("window\\[\"ytInitialPlayerResponse\"\\]"));
+    let startIdx = body.indexOf("window[\"ytInitialData\"]");
+    let endIdx: number;
+    if (startIdx !== -1) {
+        startIdx += 25;
+        endIdx = body.indexOf("window[\"ytInitialPlayerResponse\"]", startIdx);
     } else {
-        jsonString = body.substring(body.search("var ytInitialData = ") + 20);
-        jsonString = jsonString.substring(0, jsonString.search(";</script>"));
+        startIdx = body.indexOf("var ytInitialData = ") + 20;
+        endIdx = body.indexOf(";</script>", startIdx);
     }
 
-    jsonString = jsonString.trim();
-    while (jsonString.length > 0 && jsonString[jsonString.length - 1] !== "}") {
-        jsonString = jsonString.substring(0, jsonString.length - 1);
+    let jsonString = endIdx !== -1 ? body.substring(startIdx, endIdx) : body.substring(startIdx);
+    const lastBrace = jsonString.lastIndexOf("}");
+    if (lastBrace !== -1) {
+        jsonString = jsonString.substring(0, lastBrace + 1);
     }
-    return JSON.parse(jsonString);
+    return JSON.parse(jsonString.trim());
 }
 
 async function getSubPageBody(): Promise<string> {
@@ -94,7 +97,7 @@ async function getSubPageBody(): Promise<string> {
     }
 }
 
-async function getSubContinuationBody(cfgJson: any, continuationToken: string, clickTrackingParams: string): Promise<string> {
+async function getSubContinuationJson(cfgJson: any, continuationToken: string, clickTrackingParams: string): Promise<any> {
     const user = cfgJson["DELEGATED_SESSION_ID"];
     const key = cfgJson["INNERTUBE_API_KEY"];
     const clientName = cfgJson["INNERTUBE_CONTEXT_CLIENT_NAME"];
@@ -115,7 +118,7 @@ async function getSubContinuationBody(cfgJson: any, continuationToken: string, c
         "continuation": continuationToken,
     };
     const headers = await getPOSTHeader(cfgJson);
-    const response = await fetch(`https://www.youtube.com/youtubei/v1/browse?key=${key as string}`, {
+    const response = await fetch(`https://www.youtube.com/youtubei/v1/browse?key=${key as string}&prettyPrint=false`, {
         method: "POST",
         headers: {
             "Content-Type": "application/json",
@@ -126,7 +129,7 @@ async function getSubContinuationBody(cfgJson: any, continuationToken: string, c
     if (!response.ok) {
         throw new Error(`HTTP error! status: ${response.status}`);
     }
-    return await response.text();
+    return await response.json();
 }
 
 async function sha1Hash(text: string): Promise<string> {

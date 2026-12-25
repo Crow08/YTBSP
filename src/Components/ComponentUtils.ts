@@ -35,22 +35,14 @@ export class Loader extends Component {
         this.component.append(this.loader);
     }
 
-    // Displays the Loader.
+    // Displays the Loader and starts its spin animation.
     showLoader(): void {
-        this.component.css("width", "16px");
-        setTimeout(() => {
-            this.loader.css("opacity", "1");
-        }, 200);
+        this.component[0]?.classList.add("ytbsp-loader-active");
     }
 
-    // Removes the Loader.
+    // Hides the Loader (display: none) so no compositor animations run while idle.
     hideLoader(): void {
-        setTimeout(() => {
-            this.loader.css("opacity", "0");
-            setTimeout(() => {
-                this.component.css("width", "0px");
-            }, 200);
-        }, 200);
+        this.component[0]?.classList.remove("ytbsp-loader-active");
     }
 }
 

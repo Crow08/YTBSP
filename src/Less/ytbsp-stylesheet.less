@@ -128,15 +128,22 @@ ytd-app[mini-guide-visible] #YTBSP {
     border-top-style: solid;
     border-top-width: 1px;
     .std-border-color-mixin();
+    content-visibility: auto;
+    contain-intrinsic-size: auto 245px;
+
+    &:hover {
+        position: relative;
+        z-index: 10;
+    }
+}
+
+.ytbsp-hidden {
+    display: none !important;
 }
 
 .ytbsp-subVideos {
     padding: 0px;
     margin: 10px 0;
-    transition: height 5s;
-    -webkit-transition: height 5s;
-    -moz-transition: height 5s;
-    -o-transition: height 5s;
 }
 
 .ytbsp-video-item {
@@ -357,20 +364,25 @@ label.ytbsp-func {
     display: inline-block;
 }
 
+#ytbsp-subsList.ytbsp-sortMode > .ytbsp-subscription.ytbsp-hidden {
+    display: block !important;
+}
+
 .ytbsp-func.ytbsp-sortBtn {
     display: none;
 }
 
 .ytbsp-loaderDiv {
+    display: none;
     float: left;
     width: 16px;
     height: 16px;
     margin-right: 5px;
-    transition: width 0.2s;
-    -webkit-transition: width 0.2s;
-    -moz-transition: width 0.2s;
-    -o-transition: width 0.2s;
     padding-top: 6px;
+}
+
+.ytbsp-loaderDiv.ytbsp-loader-active {
+    display: block;
 }
 
 #ytbsp-loaderSpan {
@@ -394,11 +406,10 @@ label.ytbsp-func {
     border-radius: 50%;
     width: 10px;
     height: 10px;
+}
+
+.ytbsp-loaderDiv.ytbsp-loader-active > .ytbsp-loader {
     animation: spin 1s linear infinite;
-    transition: opacity 0.2s;
-    -webkit-transition: opacity 0.2s;
-    -moz-transition: opacity 0.2s;
-    -o-transition: opacity 0.2s;
 }
 
 @keyframes spin {

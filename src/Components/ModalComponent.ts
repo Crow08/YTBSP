@@ -30,7 +30,7 @@ export default class ModalComponent extends Component {
             this.component.css("display", "none");
             this.component.css("opacity", "0");
         }
-        if (0 === this.modalContent.length) {
+        if (0 !== this.modalContent.length) {
             this.modalContent.empty();
         }
     }

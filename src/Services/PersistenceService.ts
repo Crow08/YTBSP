@@ -78,8 +78,29 @@ class PersistenceService {
         }
     }
 
+    public loadConfigSync(): Configuration {
+        const config = new Configuration();
+        PersistenceService.applyBooleanPropertyFromLocalStorage(config, "hideOlderVideos");
+        PersistenceService.applyBooleanPropertyFromLocalStorage(config, "hideEmptySubs");
+        PersistenceService.applyNumberPropertyFromLocalStorage(config, "maxSimSubLoad");
+        PersistenceService.applyNumberPropertyFromLocalStorage(config, "maxVideosPerRow");
+        PersistenceService.applyNumberPropertyFromLocalStorage(config, "maxVideosPerSub");
+        PersistenceService.applyNumberPropertyFromLocalStorage(config, "enlargeDelay");
+        PersistenceService.applyNumberPropertyFromLocalStorage(config, "enlargeFactor");
+        PersistenceService.applyBooleanPropertyFromLocalStorage(config, "hoverPreview");
+        PersistenceService.applyNumberPropertyFromLocalStorage(config, "previewDelay");
+        PersistenceService.applyNumberPropertyFromLocalStorage(config, "enlargeFactorNative");
+        PersistenceService.applyResolutionPropertyFromLocalStorage(config, "playerQuality");
+        PersistenceService.applyNumberPropertyFromLocalStorage(config, "timeToMarkAsSeen");
+        PersistenceService.applyNumberPropertyFromLocalStorage(config, "screenThreshold");
+        PersistenceService.applyBooleanPropertyFromLocalStorage(config, "autoPauseVideo");
+        PersistenceService.applyObjectPropertyFromLocalStorage(config, "hideShorts");
+        PersistenceService.applyNumberPropertyFromLocalStorage(config, "videoDecomposeTime");
+        return config;
+    }
+
     public loadConfig(): Promise<Configuration> {
-        return this.loadLocalConfig();
+        return Promise.resolve(this.loadConfigSync());
     }
 
     public saveConfig(config: Configuration): void {
@@ -174,30 +195,6 @@ class PersistenceService {
             localStorage.removeItem("YTBSP_hideShorts");
             resolve();
         });
-    }
-
-    private loadLocalConfig(): Promise<Configuration> {
-        return new Promise(((resolve) => {
-            const config = new Configuration();
-            PersistenceService.applyBooleanPropertyFromLocalStorage(config, "hideOlderVideos");
-            PersistenceService.applyBooleanPropertyFromLocalStorage(config, "hideEmptySubs");
-            PersistenceService.applyNumberPropertyFromLocalStorage(config, "maxSimSubLoad");
-            PersistenceService.applyNumberPropertyFromLocalStorage(config, "maxVideosPerRow");
-            PersistenceService.applyNumberPropertyFromLocalStorage(config, "maxVideosPerSub");
-            PersistenceService.applyNumberPropertyFromLocalStorage(config, "enlargeDelay");
-            PersistenceService.applyNumberPropertyFromLocalStorage(config, "enlargeFactor");
-            PersistenceService.applyBooleanPropertyFromLocalStorage(config, "hoverPreview");
-            PersistenceService.applyNumberPropertyFromLocalStorage(config, "previewDelay");
-            PersistenceService.applyNumberPropertyFromLocalStorage(config, "enlargeFactorNative");
-            PersistenceService.applyResolutionPropertyFromLocalStorage(config, "playerQuality");
-            PersistenceService.applyNumberPropertyFromLocalStorage(config, "timeToMarkAsSeen");
-            PersistenceService.applyNumberPropertyFromLocalStorage(config, "screenThreshold");
-            PersistenceService.applyBooleanPropertyFromLocalStorage(config, "autoPauseVideo");
-            PersistenceService.applyObjectPropertyFromLocalStorage(config, "hideShorts");
-            PersistenceService.applyNumberPropertyFromLocalStorage(config, "videoDecomposeTime");
-            resolve(config);
-
-        }));
     }
 
     private saveLocalConfig(config: Configuration): Promise<void> {

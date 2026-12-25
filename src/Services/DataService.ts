@@ -12,6 +12,8 @@ const RETAINED_VIDEO_COUNT = 50;
 
 class DataService {
     private subscriptions: Subscription[] = [];
+    private subscriptionsById = new Map<string, Subscription>();
+    private videoToChannelId = new Map<string, string>();
 
     private fetchedSubscriptions = new Set<string>();
     private unsubscribedChannels = new Set<string>();
@@ -20,7 +22,7 @@ class DataService {
     private onReorderCallbackList: ((subs: Subscription[]) => void)[] = [];
 
     getSubscription(id: string): Subscription | undefined {
-        return this.subscriptions.find(curSub => curSub.channelId === id);
+        return this.subscriptionsById.get(id);
     }
 
     getVideo(videoId: string, channelId?: string): Video {
@@ -32,12 +34,15 @@ class DataService {
     }
 
     upsertSubscription(channelId: string, func: ((sub: Subscription | undefined) => Subscription), silent = false): void {
-        const sub = this.subscriptions.find(curSub => curSub.channelId === channelId);
+        const sub = this.subscriptionsById.get(channelId);
         const newSub = func(sub);
         if ("undefined" === typeof sub) {
             this.subscriptions.push(newSub);
+            this.subscriptionsById.set(channelId, newSub);
+            this.indexSubscriptionVideos(newSub);
         } else {
             sub.updateSubscription(newSub);
+            this.indexSubscriptionVideos(sub);
         }
         if (!silent) {
             this.onDataUpdated(channelId);
@@ -56,6 +61,7 @@ class DataService {
                 return;
             }
             sub.videos.push(newVideo);
+            this.videoToChannelId.set(newVideo.id, sub.channelId);
         } else {
             video.updateVideo(newVideo);
         }
@@ -79,6 +85,7 @@ class DataService {
         const sub = this.getSubscription(channelId);
         if ("undefined" !== typeof sub) {
             sub.updateSubscription({videos: response});
+            this.indexSubscriptionVideos(sub);
         }
     }
 
@@ -164,6 +171,7 @@ class DataService {
      */
     removeSubscription(channelId: string): void {
         this.unsubscribedChannels.add(channelId);
+        this.subscriptionsById.delete(channelId);
         const index = this.subscriptions.findIndex(sub => sub.channelId === channelId);
         if (index !== -1) {
             this.subscriptions.splice(index, 1);
@@ -262,12 +270,26 @@ class DataService {
         this.onReorderCallbackList.push(callback);
     }
 
+    private indexSubscriptionVideos(sub: Subscription): void {
+        for (const video of sub.videos) {
+            this.videoToChannelId.set(video.id, sub.channelId);
+        }
+    }
+
     private getSubscriptionForVideo(videoId: string, channelId?: string): Subscription | undefined {
-        let sub: Subscription;
-        if ("undefined" === typeof channelId) {
-            sub = this.subscriptions.find(value => value.videos.findIndex(vid => vid.id === videoId) !== -1);
-        } else {
-            sub = this.getSubscription(channelId);
+        if ("undefined" !== typeof channelId) {
+            return this.getSubscription(channelId);
+        }
+        const indexedChannelId = this.videoToChannelId.get(videoId);
+        if ("undefined" !== typeof indexedChannelId) {
+            const indexedSub = this.subscriptionsById.get(indexedChannelId);
+            if (indexedSub && indexedSub.videos.some(vid => vid.id === videoId)) {
+                return indexedSub;
+            }
+        }
+        const sub = this.subscriptions.find(value => value.videos.some(vid => vid.id === videoId));
+        if (sub) {
+            this.videoToChannelId.set(videoId, sub.channelId);
         }
         return sub;
     }
