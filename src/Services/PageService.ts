@@ -291,7 +291,9 @@ class PageService {
         if (hideNative) {
             this.setStyleElement(
                 "ytbsp-hideNative-css",
-                YT_START_PAGE_BODY + "{display: none!important;}" + YT_HOMEPAGE_SKELETON + "{display: none!important;}"
+                YT_START_PAGE_BODY + "{display: none!important;}" +
+                YT_HOMEPAGE_SKELETON + "{display: none!important;}" +
+                "body.lock-scrollbar{position: static!important; overflow: auto!important;}"
             );
         } else {
             existing?.remove();
@@ -341,8 +343,10 @@ class PageService {
     toggleGuide(): void {
         const ytdApp = document.querySelector(YT_APP) as unknown as YTApp;
         ytdApp["fire"]("yt-guide-toggle", {});
-        // Workaround: After opening guide sidebar scroll information gets lost.
+        // Workaround: Opening the overlay guide drawer on /watch locks body scrolling.
         setTimeout(() => {
+            document.body.classList.remove("lock-scrollbar");
+            document.body.style.removeProperty("top");
             document.body.style.overflow = "auto";
         }, 200);
     }
