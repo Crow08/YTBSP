@@ -1,4 +1,5 @@
 import $ from "jquery";
+import configService from "../Services/ConfigService";
 import pageService from "../Services/PageService";
 import persistenceService from "../Services/PersistenceService";
 import playerService from "../Services/PlayerService";
@@ -47,6 +48,28 @@ export default class YTBSPComponent extends Component {
         this.component.append(fixedBar);
         this.modal = new ModalComponent();
         this.component.append(this.modal.component);
+
+        const rootEl = this.component.get(0);
+        if (rootEl) {
+            // Apply cached sidebar margin immediately to prevent horizontal CLS before ytd-app boots.
+            try {
+                const cachedMargin = localStorage.getItem("YTBSP_sidebarMargin");
+                if (cachedMargin) {
+                    rootEl.style.setProperty("--ytbsp-initial-margin", cachedMargin);
+                }
+            } catch {
+                // ignore storage errors
+            }
+            const applyEnlargeVar = () => {
+                rootEl.style.setProperty("--ytbsp-enlarge", String(configService.getConfig().enlargeFactor));
+            };
+            applyEnlargeVar();
+            configService.addChangeListener((_config, changedKeys) => {
+                if (!changedKeys || changedKeys.has("enlargeFactor")) {
+                    applyEnlargeVar();
+                }
+            });
+        }
 
         pageService.addPageChangeListener(() => this.updateLocation());
         pageService.addDocumentReadyListener(() => {

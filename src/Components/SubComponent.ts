@@ -2,7 +2,7 @@ import $ from "jquery";
 import Subscription from "../Model/Subscription";
 import Video from "../Model/Video";
 import configService from "../Services/ConfigService";
-import dataService, { SortPosition } from "../Services/DataService";
+import dataService from "../Services/DataService";
 import ytpl from "../ytpl";
 import Component from "./Component";
 import * as ComponentUtils from "./ComponentUtils";
@@ -11,8 +11,12 @@ import VideoComponent from "./VideoComponent";
 
 const VIDEO_LIST_CONFIG_KEYS = ["maxVideosPerRow", "maxVideosPerSub", "hideOlderVideos", "videoDecomposeTime"];
 
+// Delegated lookup map from .ytbsp-subscription element to its SubComponent instance.
+export const subComponentByElement = new WeakMap<Element, SubComponent>();
+
 export default class SubComponent extends Component {
     channelId: string;
+    private eagerThumbs: boolean;
     private videoList: JQuery;
     private videoComponents: VideoComponent[] = [];
     private videoComponentMap: Map<string, VideoComponent> = new Map();
@@ -25,32 +29,17 @@ export default class SubComponent extends Component {
 
     private removeShorts: boolean = false;
 
-    constructor(sub: Subscription) {
+    constructor(sub: Subscription, eagerThumbs = false) {
         super($("<li/>", {"class": "ytbsp-subscription"}));
         this.channelId = sub.channelId;
+        this.eagerThumbs = eagerThumbs;
         const menuStrip = $("<div/>", {"class": "ytbsp-subMenuStrip"});
-        this.expandButton = $("<button/>", {"class": "ytbsp-func ytbsp-subShowMore", "html": "Show more"}).click(() => {
-            this.subShowMore();
-        });
+        this.expandButton = $("<button/>", {"class": "ytbsp-func ytbsp-subShowMore", "html": "Show more"});
         menuStrip.append($("<div/>", {"css": {"float": "right"}})
-            .append($("<button/>", {"class": "ytbsp-func ytbsp-sortBtn ytbsp-suborderTop", "html": "⭱"}).click(() => {
-                dataService.reorderSubscriptions(this.channelId, SortPosition.TOP);
-            }))
-            .append($("<button/>", {"class": "ytbsp-func ytbsp-sortBtn  ytbsp-suborderTop", "html": "⭡"}).click(() => {
-                dataService.reorderSubscriptions(this.channelId, SortPosition.UP);
-            }))
-            .append($("<button/>", {
-                "class": "ytbsp-func ytbsp-sortBtn  ytbsp-suborderBottom",
-                "html": "⭣"
-            }).click(() => {
-                dataService.reorderSubscriptions(this.channelId, SortPosition.DOWN);
-            }))
-            .append($("<button/>", {
-                "class": "ytbsp-func ytbsp-sortBtn  ytbsp-suborderBottom",
-                "html": "⭳"
-            }).click(() => {
-                dataService.reorderSubscriptions(this.channelId, SortPosition.BOTTOM);
-            }))
+            .append($("<button/>", {"class": "ytbsp-func ytbsp-sortBtn ytbsp-suborderTop", "data-sort": "top", "html": "⭱"}))
+            .append($("<button/>", {"class": "ytbsp-func ytbsp-sortBtn ytbsp-suborderTop", "data-sort": "up", "html": "⭡"}))
+            .append($("<button/>", {"class": "ytbsp-func ytbsp-sortBtn ytbsp-suborderBottom", "data-sort": "down", "html": "⭣"}))
+            .append($("<button/>", {"class": "ytbsp-func ytbsp-sortBtn ytbsp-suborderBottom", "data-sort": "bottom", "html": "⭳"}))
             .append($("<label/>", {
                 "for": "ytbsp_shoShorts_" + this.channelId,
                 "class": "ytbsp-func ytbsp-showShorts",
@@ -61,15 +50,9 @@ export default class SubComponent extends Component {
                 "class": "ytbsp-func ytbsp-showShorts",
                 "type": "checkbox",
                 "checked": configService.getConfig().hideShorts[this.channelId]
-            }).click(() => {
-                this.toggleHideShorts();
             }))
-            .append($("<button/>", {"class": "ytbsp-func ytbsp-subRemoveAllVideos", "html": "Remove all"}).click(() => {
-                this.subRemoveAllVideos();
-            }))
-            .append($("<button/>", {"class": "ytbsp-func ytbsp-subResetAllVideos", "html": "Reset all"}).click(() => {
-                this.subResetAllVideos();
-            }))
+            .append($("<button/>", {"class": "ytbsp-func ytbsp-subRemoveAllVideos", "html": "Remove all"}))
+            .append($("<button/>", {"class": "ytbsp-func ytbsp-subResetAllVideos", "html": "Reset all"}))
             .append(this.expandButton));
         this.loader = ComponentUtils.getLoader(`loader_${sub.channelId}`);
         menuStrip.append(this.loader.component);
@@ -77,6 +60,11 @@ export default class SubComponent extends Component {
         this.component.append(menuStrip);
         this.videoList = $("<ul/>", {"class": "ytbsp-subVideos"});
         this.component.append(this.videoList);
+
+        const rootEl = this.component.get(0);
+        if (rootEl) {
+            subComponentByElement.set(rootEl, this);
+        }
 
         this.updateHiddenState();
     }
@@ -174,9 +162,9 @@ export default class SubComponent extends Component {
             }
             let videoComponent = this.videoComponentMap.get(video.id);
             if ("undefined" === typeof videoComponent) {
-                videoComponent = new VideoComponent(video, this.channelId);
+                videoComponent = new VideoComponent(video, this.channelId, this.eagerThumbs && newVideoComponents.length < maxPerRow);
             } else {
-                videoComponent.update();
+                videoComponent.update(video);
             }
             newVideoComponents.push(videoComponent);
         }
@@ -249,7 +237,7 @@ export default class SubComponent extends Component {
                     dataService.upsertVideo(oldVideo.id, video => {
                         video.removed = true;
                         return video;
-                    });
+                    }, false, this.channelId);
                 }
             });
         }
@@ -258,7 +246,7 @@ export default class SubComponent extends Component {
         dataService.compactRemovedVideos(this.channelId, response);
     }
 
-    private toggleHideShorts() {
+    toggleHideShorts() {
         const hideShorts = {...configService.getConfig().hideShorts};
         const hideShort = hideShorts[this.channelId];
         hideShorts[this.channelId] = !hideShort;

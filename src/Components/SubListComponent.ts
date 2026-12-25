@@ -2,13 +2,14 @@ import $ from "jquery";
 import Subscription from "../Model/Subscription";
 import Video from "../Model/Video";
 import configService from "../Services/ConfigService";
-import dataService from "../Services/DataService";
+import dataService, { SortPosition } from "../Services/DataService";
 import pageService from "../Services/PageService";
 import queueService from "../Services/QueueService";
 import ytpl, { getClientVersion } from "../ytpl";
 import ytsub from "../ytsub";
 import Component from "./Component";
-import SubComponent from "./SubComponent";
+import SubComponent, { subComponentByElement } from "./SubComponent";
+import { videoComponentByElement } from "./VideoComponent";
 
 const UNSUBSCRIBED_GRACE_DAYS = 7;
 // Prefetch playlists for the top cached subscriptions in parallel with /feed/channels
@@ -39,12 +40,6 @@ export default class SubListComponent extends Component {
     constructor() {
         super($("<div/>", {"id": "ytbsp-subsWrapper"}));
         const strip = $("<div/>", {"id": "ytbsp-subsMenuStrip"});
-        this.loadingProgress = $("<div/>", {
-            "id": "ytbsp-loadingProgress",
-            "class": "ytbsp-func",
-            "html": "(0/0)"
-        });
-        strip.append(this.loadingProgress);
         strip.append($("<button/>", {
             "id": "ytbsp-startQueue",
             "class": "ytbsp-func",
@@ -68,9 +63,17 @@ export default class SubListComponent extends Component {
             this.toggleSortMode();
         });
         strip.append(this.toggleSortBtn);
+        // Place loading counter at the right end so width changes and hiding never shift the buttons.
+        this.loadingProgress = $("<div/>", {
+            "id": "ytbsp-loadingProgress",
+            "class": "ytbsp-func",
+            "html": "(0/0)"
+        });
+        strip.append(this.loadingProgress);
         this.component.append(strip);
         this.subList = $("<ul/>", {"id": "ytbsp-subsList"});
         this.component.append(this.subList);
+        this.installDelegatedListeners();
 
         this.prefetchTopCachedPlaylists();
         ytsub().then((result) => this.initSubs(result.subscriptions, result.complete)).catch((err) => console.error(err));
@@ -170,9 +173,11 @@ export default class SubListComponent extends Component {
 
         const fragment = document.createDocumentFragment();
         const createdComponents: SubComponent[] = [];
-        for (const sub of orderedSubs) {
+        for (let i = 0; i < orderedSubs.length; i++) {
+            const sub = orderedSubs[i];
             dataService.upsertSubscription(sub.channelId, () => sub, true);
-            const subComp = new SubComponent(sub);
+            // Eagerly load thumbnails (with fetchpriority="high") for the top prefetched rows.
+            const subComp = new SubComponent(sub, i < PREFETCH_TOP_COUNT);
             this.subComponents.push(subComp);
             createdComponents.push(subComp);
             const el = subComp.component.get(0);
@@ -278,6 +283,108 @@ export default class SubListComponent extends Component {
             } else {
                 this.videoLoadingQueue.push(job);
                 resolve();
+            }
+        });
+    }
+
+    private installDelegatedListeners(): void {
+        const listEl = this.subList.get(0);
+        if (!listEl) {
+            return;
+        }
+        const sortMap: Record<string, SortPosition> = {
+            top: SortPosition.TOP,
+            up: SortPosition.UP,
+            down: SortPosition.DOWN,
+            bottom: SortPosition.BOTTOM
+        };
+
+        listEl.addEventListener("click", (event: MouseEvent) => {
+            const target = event.target as Element | null;
+            if (!target) {
+                return;
+            }
+            const videoEl = target.closest(".ytbsp-video-item");
+            if (videoEl) {
+                const videoComp = videoComponentByElement.get(videoEl);
+                if (!videoComp) {
+                    return;
+                }
+                if (target.closest(".ytbsp-x")) {
+                    event.preventDefault();
+                    videoComp.onRemoveClick();
+                } else if (target.closest(".ytbsp-seenMarker")) {
+                    videoComp.onAddToQueueClick();
+                } else if (target.closest(".ytbsp-clip, .ytbsp-title")) {
+                    videoComp.onOpenVideoClick(event);
+                }
+                return;
+            }
+            const subEl = target.closest(".ytbsp-subscription");
+            if (!subEl) {
+                return;
+            }
+            const subComp = subComponentByElement.get(subEl);
+            if (!subComp) {
+                return;
+            }
+            const sortBtn = target.closest<HTMLElement>(".ytbsp-sortBtn");
+            if (sortBtn) {
+                const dir = sortMap[sortBtn.dataset.sort];
+                if ("undefined" !== typeof dir) {
+                    dataService.reorderSubscriptions(subComp.channelId, dir);
+                }
+                return;
+            }
+            if (target.closest(".ytbsp-subShowMore")) {
+                subComp.subShowMore();
+            } else if (target.closest(".ytbsp-subRemoveAllVideos")) {
+                subComp.subRemoveAllVideos();
+            } else if (target.closest(".ytbsp-subResetAllVideos")) {
+                subComp.subResetAllVideos();
+            } else if (target.matches("input.ytbsp-showShorts")) {
+                subComp.toggleHideShorts();
+            }
+        });
+
+        listEl.addEventListener("mouseover", (event: MouseEvent) => {
+            const target = event.target as Element | null;
+            const related = event.relatedTarget as Element | null;
+            const videoEl = target?.closest(".ytbsp-video-item");
+            if (!videoEl) {
+                return;
+            }
+            const videoComp = videoComponentByElement.get(videoEl);
+            if (!videoComp) {
+                return;
+            }
+            if (target.closest(".ytbsp-x")) {
+                videoComp.onHoverClose();
+            } else {
+                const clipEl = target.closest(".ytbsp-clip");
+                if (clipEl && (!related || !clipEl.contains(related))) {
+                    videoComp.onClipEnter();
+                }
+            }
+        });
+
+        listEl.addEventListener("mouseout", (event: MouseEvent) => {
+            const target = event.target as Element | null;
+            const related = event.relatedTarget as Element | null;
+            const videoEl = target?.closest(".ytbsp-video-item");
+            if (!videoEl) {
+                return;
+            }
+            const videoComp = videoComponentByElement.get(videoEl);
+            if (!videoComp) {
+                return;
+            }
+            const clipEl = target.closest(".ytbsp-clip");
+            if (clipEl && (!related || !clipEl.contains(related))) {
+                videoComp.onClipLeave();
+            }
+            if (!related || !videoEl.contains(related)) {
+                videoComp.onItemLeave();
             }
         });
     }

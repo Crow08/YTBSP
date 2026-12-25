@@ -18,6 +18,8 @@ function startup() {
     pageService.updateNativeStyleRuleModifications(PageState.LOADING);
 
     const ytbspComponent = new YTBSPComponent();
+    // Inject as soon as #content appears in DOM instead of waiting for DOMContentLoaded.
+    pageService.injectYTBSP(ytbspComponent);
 
     const atDocumentReady = () => {
         console.log("document ready");

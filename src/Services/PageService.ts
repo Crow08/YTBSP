@@ -138,6 +138,7 @@ class PageService {
     private onDocumentReadyCallbackList: (() => void)[] = [];
     private inViewObserver: IntersectionObserver = null;
     private inViewCallbacks: Map<Element, () => void> = new Map();
+    private injected = false;
 
     constructor() {
         this.oldHref = document.location.href;
@@ -161,11 +162,73 @@ class PageService {
     }
 
     injectYTBSP(ytbsp: YTBSPComponent) {
-        if (0 === $(YT_CONTENT).length) {
-            setTimeout(() => this.injectYTBSP(ytbsp), 100);
+        if (this.injected) {
             return;
         }
-        $(YT_CONTENT).prepend(ytbsp.component);
+        const tryInject = (): boolean => {
+            const content = document.querySelector(YT_CONTENT);
+            if (!content) {
+                return false;
+            }
+            this.injected = true;
+            content.prepend(ytbsp.component.get(0));
+            this.observeSidebarMargin();
+            return true;
+        };
+        if (tryInject()) {
+            return;
+        }
+        const target = document.documentElement;
+        if (!target) {
+            setTimeout(() => this.injectYTBSP(ytbsp), 50);
+            return;
+        }
+        const observer = new MutationObserver(() => {
+            if (tryInject()) {
+                observer.disconnect();
+            }
+        });
+        observer.observe(target, { childList: true, subtree: true });
+    }
+
+    /**
+     * Caches YouTube's sidebar margin (guide-persistent-and-visible vs mini-guide-visible)
+     * in localStorage so #YTBSP starts at the right horizontal offset on future page loads
+     * instead of jumping once ytd-app finishes booting.
+     */
+    private observeSidebarMargin(): void {
+        const ytdApp = document.querySelector(YT_APP);
+        if (!ytdApp) {
+            return;
+        }
+        const recordMargin = (): boolean => {
+            let margin: string | null = null;
+            if (ytdApp.hasAttribute("guide-persistent-and-visible")) {
+                margin = "240px";
+            } else if (ytdApp.hasAttribute("mini-guide-visible")) {
+                margin = "var(--ytd-mini-guide-width, 72px)";
+            }
+            if (!margin) {
+                return false;
+            }
+            try {
+                if (localStorage.getItem("YTBSP_sidebarMargin") !== margin) {
+                    localStorage.setItem("YTBSP_sidebarMargin", margin);
+                }
+            } catch {
+                // ignore storage errors
+            }
+            return true;
+        };
+        if (recordMargin()) {
+            return;
+        }
+        const attrObserver = new MutationObserver(() => {
+            if (recordMargin()) {
+                attrObserver.disconnect();
+            }
+        });
+        attrObserver.observe(ytdApp, { attributes: true, attributeFilter: ["guide-persistent-and-visible", "mini-guide-visible"] });
     }
 
     addPageChangeListener(callback: () => void): void {

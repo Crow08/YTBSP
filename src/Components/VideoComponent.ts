@@ -7,7 +7,6 @@ import playerService from "../Services/PlayerService";
 import queueService from "../Services/QueueService";
 import getStoryboard, { Storyboard } from "../ytsb";
 import Component from "./Component";
-import ClickEvent = JQuery.ClickEvent;
 import Timeout = NodeJS.Timeout;
 
 // Time between preview frames; the storyboard frames themselves are several
@@ -18,9 +17,13 @@ const PREVIEW_FRAME_MS = 400;
 // otherwise every opened video leaks a permanent document-level listener.
 let activeOnYTAction: (e: CustomEvent) => void = null;
 
+// Delegated lookup map from .ytbsp-video-item element to its VideoComponent instance.
+export const videoComponentByElement = new WeakMap<Element, VideoComponent>();
+
 export default class VideoComponent extends Component {
     videoId: string;
     private channelId: string;
+    private video: Video;
     private thumbItem: JQuery;
     private closeItem: JQuery;
     private addToQueueItem: JQuery;
@@ -34,11 +37,13 @@ export default class VideoComponent extends Component {
     private previewGeneration = 0;
     private uploadItem: JQuery;
     private durationItem: JQuery;
+    private thumbLoaded = false;
 
-    constructor(video: Video, channelId: string) {
+    constructor(video: Video, channelId: string, eagerThumb = false) {
         super($("<li/>", {"class": "ytbsp-video-item"}));
         this.videoId = video.id;
         this.channelId = channelId;
+        this.video = video;
         this.clipItem = $("<a/>", {"href": `/watch?v=${video.id}`, "class": "ytbsp-clip"});
         this.closeItem = $("<div/>", {"class": "ytbsp-x", "html": "X"});
         this.thumbItem = $("<img/>", {
@@ -63,21 +68,6 @@ export default class VideoComponent extends Component {
             "html": "add to queue"
         });
 
-        this.clipItem.mouseover(() => {
-            this.startEnlargeTimeout();
-            this.startPreviewTimeout();
-        });
-        this.clipItem.mouseleave(() => {
-            this.abortEnlargeTimeout();
-            this.abortPreviewTimeout();
-        });
-        this.closeItem.mouseover(() => this.abortEnlargeTimeout());
-        this.component.mouseleave(() => {
-            this.stopPreview();
-            this.resetThumbnail();
-        });
-
-
         this.component.append(this.clipItem
             .append(this.closeItem)
             .append(this.thumbItem)
@@ -89,52 +79,65 @@ export default class VideoComponent extends Component {
             this.component.addClass("ytbsp-premiere");
         }
 
-        // Register some events from this thumb.
-        this.closeItem.click(() => {
-            dataService.upsertVideo(video.id, (video) => {
-                video.removed = true;
-                return video;
-            }, false, this.channelId);
-        });
-
-        // This adds clicked video to a magical invisible YouTube playlist.
-        this.addToQueueItem.click(() => {
-            pageService.addToQueue(video.id);
-            queueService.setStartVideoId(video.id);
-            this.addToQueueItem.css("color", "green");
-            this.addToQueueItem.html("ADDED &#10003;");
-        });
-
-        this.clipItem.add(this.titleItem).add(this.closeItem).click((event) => this.handleOpenVideo(event));
-
-        pageService.observeInView(this.component.get(0), () => this.loadThumbnail());
+        const rootEl = this.component.get(0);
+        if (rootEl) {
+            videoComponentByElement.set(rootEl, this);
+            if (eagerThumb && video.thumb) {
+                this.thumbItem.attr("fetchpriority", "high");
+                this.thumbItem.attr("src", video.thumb);
+                this.thumbLoaded = true;
+            } else {
+                pageService.observeInView(rootEl, () => this.loadThumbnail());
+            }
+        }
     }
 
     // Stops the in-view observation; must be called when the component is discarded.
     dispose(): void {
         this.stopPreview();
-        pageService.unobserveInView(this.component.get(0));
-    }
-
-    private loadThumbnail(): void {
-        const src = this.thumbItem.attr("src");
-        if ("undefined" === typeof src || "" === src) {
-            this.thumbItem.attr("src", dataService.getVideo(this.videoId, this.channelId).thumb);
+        this.resetThumbnail();
+        const rootEl = this.component.get(0);
+        if (rootEl) {
+            pageService.unobserveInView(rootEl);
+            videoComponentByElement.delete(rootEl);
         }
-        // The thumbnail stays loaded, no need to keep observing.
-        pageService.unobserveInView(this.component.get(0));
     }
 
-    update(): void {
-        const video = dataService.getVideo(this.videoId, this.channelId);
-        this.durationItem.html(video.duration ? video.duration : "");
+    onClipEnter(): void {
+        this.startEnlargeTimeout();
+        this.startPreviewTimeout();
     }
 
-    private handleOpenVideo(event: ClickEvent): void {
+    onClipLeave(): void {
+        this.abortEnlargeTimeout();
+        this.abortPreviewTimeout();
+    }
+
+    onHoverClose(): void {
+        this.abortEnlargeTimeout();
+    }
+
+    onItemLeave(): void {
+        this.stopPreview();
+        this.resetThumbnail();
+    }
+
+    onRemoveClick(): void {
+        dataService.upsertVideo(this.videoId, (video) => {
+            video.removed = true;
+            return video;
+        }, false, this.channelId);
+    }
+
+    onAddToQueueClick(): void {
+        pageService.addToQueue(this.videoId);
+        queueService.setStartVideoId(this.videoId);
+        this.addToQueueItem.css("color", "green");
+        this.addToQueueItem.html("ADDED &#10003;");
+    }
+
+    onOpenVideoClick(event: Event): void {
         event.preventDefault();
-        if ((event.target as Element).classList.contains(this.closeItem.attr("class"))) {
-            return;
-        }
         this.stopPreview();
 
         function removeOnYTAction() {
@@ -170,13 +173,32 @@ export default class VideoComponent extends Component {
         document.addEventListener("yt-action", onYTAction);
         window.addEventListener("yt-navigate-finish", onNavigateFinish);
         pageService.navigateToVideo(this.videoId);
+    }
 
+    private loadThumbnail(): void {
+        if (!this.thumbLoaded && this.video.thumb) {
+            this.thumbItem.attr("src", this.video.thumb);
+            this.thumbLoaded = true;
+        }
+        // The thumbnail stays loaded, no need to keep observing.
+        pageService.unobserveInView(this.component.get(0));
+    }
+
+    update(video?: Video): void {
+        if (video) {
+            this.video = video;
+        }
+        const duration = this.video.duration ? this.video.duration : "";
+        const durationEl = this.durationItem.get(0);
+        if (durationEl && durationEl.textContent !== duration) {
+            durationEl.textContent = duration;
+        }
     }
 
     // Enlarge thumbnail and load higher resolution image.
     private startEnlargeTimeout(): void {
-        const enlargeFactor = configService.getConfig().enlargeFactor;
-        if (1 >= enlargeFactor) {
+        const config = configService.getConfig();
+        if (1 >= config.enlargeFactor) {
             return;
         }
         if (this.closeItem.is(":hover")) {
@@ -184,45 +206,22 @@ export default class VideoComponent extends Component {
         }
 
         if (null === this.enlargeTimeout) {
-            this.enlargeTimeout = setTimeout(() => this.enlargeThumbnail(enlargeFactor), configService.getConfig().enlargeDelay);
+            this.enlargeTimeout = setTimeout(() => this.enlargeThumbnail(), config.enlargeDelay);
         }
     }
 
-    private enlargeThumbnail(enlargeFactor: number) {
-        const info = $("p", this.component);
-        this.thumbItem.attr("src", dataService.getVideo(this.videoId, this.channelId).thumbLarge);
-        this.thumbItem.addClass("ytbsp-thumb-large");
-        this.thumbItem.css("width", `${160 * enlargeFactor + 1}px`);
-        this.thumbItem.css("height", `${90 * enlargeFactor + 1}px`);
-        this.titleItem.addClass("ytbsp-title-large");
-        this.titleItem.css("width", `${(160 * enlargeFactor) - 4}px`);
-        this.titleItem.css("left", `${-(((160 * enlargeFactor) / 2) - 82)}px`);
-        this.clipItem.addClass("ytbsp-clip-large");
-        this.clipItem.css("width", `${(160 * enlargeFactor) + 4}px`);
-        this.clipItem.css("height", `${(90 * enlargeFactor) + 4}px`);
-        this.clipItem.css("left", `${-(((160 * enlargeFactor) / 2) - 82)}px`);
-        info.hide();
+    private enlargeThumbnail() {
+        if (this.video.thumbLarge) {
+            this.thumbItem.attr("src", this.video.thumbLarge);
+            this.thumbLoaded = true;
+        }
+        this.component.get(0)?.classList.add("ytbsp-enlarged");
     }
 
-    // Reset thumbnail to original size
+    // Reset thumbnail to original size.
     private resetThumbnail(): void {
-        if (1 >= configService.getConfig().enlargeFactor) {
-            return;
-        }
         this.abortEnlargeTimeout();
-
-        const infos = $("p", this.component);
-        this.thumbItem.removeClass("ytbsp-thumb-large");
-        this.thumbItem.css("width", "");
-        this.thumbItem.css("height", "");
-        this.titleItem.removeClass("ytbsp-title-large");
-        this.titleItem.css("width", "");
-        this.titleItem.css("left", "");
-        this.clipItem.removeClass("ytbsp-clip-large");
-        this.clipItem.css("width", "");
-        this.clipItem.css("height", "");
-        this.clipItem.css("left", "");
-        infos.show();
+        this.component.get(0)?.classList.remove("ytbsp-enlarged");
     }
 
     // Abort enlargement process if not already open.
@@ -238,7 +237,7 @@ export default class VideoComponent extends Component {
             return;
         }
         // Upcoming premieres have nothing to play yet.
-        if (dataService.getVideo(this.videoId, this.channelId).premiere) {
+        if (this.video.premiere) {
             return;
         }
         if (null === this.previewTimeout && null === this.previewItem) {
@@ -339,5 +338,4 @@ export default class VideoComponent extends Component {
 
         return dateStr;
     }
-      
 }

@@ -54,18 +54,19 @@
 }
 
 // End mixins
+#YTBSP {
+    margin-top: 56px;
+    margin-left: var(--ytbsp-initial-margin, 0px);
+    min-height: 22px;
+    display: block;
+}
+
 ytd-app[guide-persistent-and-visible] #YTBSP {
     margin-left: 240px;
 }
 
 ytd-app[mini-guide-visible] #YTBSP {
     margin-left: var(--ytd-mini-guide-width);
-}
-
-#YTBSP {
-    margin-top: 56px;
-    min-height: 22px;
-    display: block;
 }
 
 .ytbsp-chip-btn {
@@ -147,6 +148,7 @@ ytd-app[mini-guide-visible] #YTBSP {
 }
 
 .ytbsp-video-item {
+    position: relative;
     display: inline-block;
     width: 160px;
     height: 185px;
@@ -155,6 +157,10 @@ ytd-app[mini-guide-visible] #YTBSP {
     vertical-align: top;
 
     .ytbsp-title {
+        position: absolute;
+        top: 90px;
+        left: 4px;
+        width: 160px;
         display: block;
         padding-top: 5px;
         height: 3.2rem;
@@ -164,18 +170,45 @@ ytd-app[mini-guide-visible] #YTBSP {
         font-size: 1.4rem;
         line-height: 1.6rem;
         font-weight: 500;
-        position: relative;
     }
 
-    .ytbsp-title-large {
-        position: relative;
+    &.ytbsp-enlarged {
         z-index: 4000;
-        .bg-color-mixin();
-        text-align: center;
-        border-width: 0px 2px 2px 2px;
-        border-style: solid;
-        .alt-border-color-mixin();
-        padding: 2px;
+
+        .ytbsp-clip {
+            z-index: 4000;
+            top: -45px;
+            left: calc(86px - (80px * var(--ytbsp-enlarge, 1)));
+            width: calc((160px * var(--ytbsp-enlarge, 1)) + 4px);
+            height: calc((90px * var(--ytbsp-enlarge, 1)) + 4px);
+            border: none;
+        }
+
+        .ytbsp-thumb {
+            top: 1px;
+            width: calc((160px * var(--ytbsp-enlarge, 1)) + 1px);
+            height: calc((90px * var(--ytbsp-enlarge, 1)) + 1px);
+            border-width: 2px;
+            border-style: solid;
+            .alt-border-color-mixin();
+        }
+
+        .ytbsp-title {
+            z-index: 4000;
+            top: calc((90px * var(--ytbsp-enlarge, 1)) - 41px);
+            left: calc(86px - (80px * var(--ytbsp-enlarge, 1)));
+            width: calc((160px * var(--ytbsp-enlarge, 1)) - 4px);
+            .bg-color-mixin();
+            text-align: center;
+            border-width: 0px 2px 2px 2px;
+            border-style: solid;
+            .alt-border-color-mixin();
+            padding: 2px;
+        }
+
+        .ytbsp-uploaded {
+            visibility: hidden;
+        }
     }
 }
 
@@ -189,7 +222,9 @@ ytd-app[mini-guide-visible] #YTBSP {
 }
 
 .ytbsp-clip {
-    position: relative;
+    position: absolute;
+    top: 0;
+    left: 4px;
     width: 160px;
     height: 90px;
     border: none;
@@ -199,13 +234,6 @@ ytd-app[mini-guide-visible] #YTBSP {
 
 .ytbsp-clip > img {
     max-height: 100%;
-}
-
-.ytbsp-clip-large {
-    z-index: 4000;
-    top: -45px;
-    margin-bottom: -45px;
-    border: none;
 }
 
 .ytbsp-x {
@@ -288,7 +316,7 @@ ytd-app[mini-guide-visible] #YTBSP {
 .ytbsp-uploaded {
     .views-and-uploaded-info-color-mixin();
     display: block;
-    margin: 5px 0px 0px 0px;
+    margin: 132px 0px 0px 0px;
     font-size: 1.2rem;
 }
 
