@@ -132,9 +132,11 @@ ytd-app[mini-guide-visible] #YTBSP {
     content-visibility: auto;
     contain-intrinsic-size: auto 245px;
 
-    &:hover {
+    &:hover,
+    &:has(.ytbsp-enlarged) {
+        content-visibility: visible;
         position: relative;
-        z-index: 10;
+        z-index: 4000;
     }
 }
 
